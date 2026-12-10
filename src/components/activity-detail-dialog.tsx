@@ -1,0 +1,499 @@
+import {
+  Activity as ActivityIcon,
+  Clock,
+  Flame,
+  Footprints,
+  Heart,
+  LoaderCircle,
+  Mountain,
+  RefreshCw,
+  Timer,
+  TrendingUp,
+  Watch,
+  Zap,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ActivityRouteMap } from "@/components/activity-route-map";
+import { duration, zone, type ActivityDetail, type ActivitySplit } from "@/lib/training";
+
+export interface DetailTarget {
+  key: string;
+  title: string;
+  subtitle: string;
+  date: string;
+  isRun: boolean;
+  plannedKm?: number;
+  fallbackKm: number;
+  fallbackSeconds: number;
+  fallbackHr: number;
+  fallbackCadence?: number;
+  fallbackCalories?: number;
+  fallbackZones?: number[];
+  source: "manual" | "Garmin";
+}
+
+const num = (n: number, digits = 1) => n.toLocaleString("es", { maximumFractionDigits: digits });
+
+function speedKmh(km: number, seconds: number): string {
+  if (!km || !seconds) return "—";
+  return `${num((km * 3600) / seconds, 1)} km/h`;
+}
+
+function paceToSeconds(p: string): number {
+  const parts = p.split(":").map(Number);
+  if (parts.length !== 2 || parts.some((v) => !Number.isFinite(v))) return 0;
+  return (parts[0] ?? 0) * 60 + (parts[1] ?? 0);
+}
+
+function splitLengthLabel(s: ActivitySplit): string {
+  if (s.distanceM >= 950 && s.distanceM <= 1050) return s.label;
+  if (s.distanceM >= 1000) return `${s.label} (${num(s.distanceM / 1000, 2)} km)`;
+  return `${s.label} (${s.distanceM} m)`;
+}
+
+export function ActivityDetailDialog({
+  target,
+  detail,
+  loading,
+  error,
+  hasApiKey,
+  onRefresh,
+  onClose,
+}: {
+  target: DetailTarget | null;
+  detail: ActivityDetail | undefined;
+  loading: boolean;
+  error: string;
+  hasApiKey: boolean;
+  onRefresh: () => void;
+  onClose: () => void;
+}) {
+  if (!target) return null;
+
+  const km = detail?.distanceKm || target.fallbackKm;
+  const movingSec = detail?.movingSeconds || target.fallbackSeconds;
+  const elapsedSec = detail?.elapsedSeconds || movingSec;
+  const avgHr = detail?.avgHr || target.fallbackHr;
+  const maxHr = detail?.maxHr || 0;
+  const avgCadence = detail?.avgCadence || target.fallbackCadence || 0;
+  const calories = detail?.calories || target.fallbackCalories || 0;
+  const zones = detail?.zones?.length ? detail.zones : (target.fallbackZones ?? []);
+  const zoneSum = zones.reduce((acc, v) => acc + v, 0);
+  const splits = detail?.splits ?? [];
+  const intervals = detail?.intervals ?? [];
+  const route = detail?.route ?? [];
+
+  const paceSecondsList = splits.map((s) => paceToSeconds(s.pace)).filter((v) => v > 0);
+  const minPaceSec = paceSecondsList.length ? Math.min(...paceSecondsList) : 0;
+  const maxPaceSec = paceSecondsList.length ? Math.max(...paceSecondsList) : 0;
+  const maxSplitHr = splits.reduce((m, s) => Math.max(m, s.hr), 0);
+
+  const formattedDate = new Date(`${target.date}T12:00:00`).toLocaleDateString("es", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+
+  const avgPace =
+    km && movingSec
+      ? `${Math.floor(movingSec / km / 60)}:${String(Math.round(movingSec / km) % 60).padStart(2, "0")}`
+      : "—";
+
+  return (
+    <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto border-border bg-card p-6 text-foreground">
+        <DialogHeader className="space-y-2 text-left">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold tracking-[1.2px] uppercase">
+              <span className="rounded bg-primary/15 px-2 py-0.5 text-primary">
+                {target.source === "Garmin" ? "INTERVALS.ICU · GARMIN" : "REGISTRO MANUAL"}
+              </span>
+              {detail?.deviceName && (
+                <span className="inline-flex items-center gap-1 rounded border border-border bg-secondary/50 px-2 py-0.5 text-muted-foreground">
+                  <Watch className="size-3" />
+                  {detail.deviceName}
+                </span>
+              )}
+            </div>
+            {hasApiKey && target.source === "Garmin" && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onRefresh}
+                disabled={loading}
+                className="h-7 gap-1.5 text-[11px]"
+              >
+                {loading ? (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="size-3.5" />
+                )}
+                {loading ? "Cargando…" : "Actualizar"}
+              </Button>
+            )}
+          </div>
+          <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
+            {detail?.name || target.title}
+          </DialogTitle>
+          <DialogDescription className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span className="capitalize">{formattedDate}</span>
+            {detail?.startTime && (
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                <Clock className="size-3.5 text-primary" />
+                Hora de inicio: {detail.startTime}
+              </span>
+            )}
+            <span>{target.subtitle}</span>
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          <div className="rounded-md border border-border bg-background/60 p-3">
+            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+              <span>Distancia</span>
+              <Footprints className="size-3.5 text-primary" />
+            </div>
+            <div className="mt-1 text-lg font-bold">
+              {km > 0 ? num(km, 2) : "—"}{" "}
+              <small className="text-xs font-normal text-muted-foreground">km</small>
+            </div>
+            {target.plannedKm ? (
+              <div className="mt-0.5 text-[10px] text-muted-foreground">
+                Objetivo: {num(target.plannedKm, 1)} km
+              </div>
+            ) : null}
+          </div>
+
+          <div className="rounded-md border border-border bg-background/60 p-3">
+            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+              <span>Tiempo</span>
+              <Timer className="size-3.5 text-primary" />
+            </div>
+            <div className="mt-1 text-lg font-bold">{movingSec ? duration(movingSec) : "—"}</div>
+            <div className="mt-0.5 text-[10px] text-muted-foreground">
+              {elapsedSec > movingSec + 5
+                ? `Total transcurrido: ${duration(elapsedSec)}`
+                : "En movimiento"}
+            </div>
+          </div>
+
+          <div className="rounded-md border border-border bg-background/60 p-3">
+            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+              <span>{target.isRun ? "Ritmo medio" : "Velocidad media"}</span>
+              <TrendingUp className="size-3.5 text-primary" />
+            </div>
+            <div className="mt-1 text-lg font-bold">
+              {target.isRun ? (
+                <>
+                  {avgPace} <small className="text-xs font-normal text-muted-foreground">/km</small>
+                </>
+              ) : (
+                speedKmh(km, movingSec)
+              )}
+            </div>
+            {avgCadence > 0 && (
+              <div className="mt-0.5 text-[10px] text-muted-foreground">
+                Cadencia: {avgCadence} ppm
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-md border border-border bg-background/60 p-3">
+            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+              <span>Pulsaciones</span>
+              <Heart className="size-3.5 !text-red-500" />
+            </div>
+            <div className={`mt-1 text-lg font-bold ${avgHr ? `zone-text-${zone(avgHr)}` : ""}`}>
+              {avgHr || "—"}{" "}
+              <small className="text-xs font-normal text-muted-foreground">ppm</small>
+            </div>
+            <div className="mt-0.5 text-[10px] text-muted-foreground">
+              {maxHr > 0
+                ? `Máxima: ${maxHr} ppm · Zona ${zone(avgHr || maxHr)}`
+                : "Media de sesión"}
+            </div>
+          </div>
+
+          <div className="rounded-md border border-border bg-background/60 p-3">
+            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+              <span>Desnivel</span>
+              <Mountain className="size-3.5 text-primary" />
+            </div>
+            <div className="mt-1 text-lg font-bold">
+              {detail ? `+${detail.elevationGain}` : "—"}{" "}
+              <small className="text-xs font-normal text-muted-foreground">m</small>
+            </div>
+            <div className="mt-0.5 text-[10px] text-muted-foreground">
+              {detail && detail.elevationLoss > 0
+                ? `Descenso: -${detail.elevationLoss} m`
+                : "Desnivel positivo"}
+            </div>
+          </div>
+
+          <div className="rounded-md border border-border bg-background/60 p-3">
+            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+              <span>Carga & Energía</span>
+              <Zap className="size-3.5 text-primary" />
+            </div>
+            <div className="mt-1 text-lg font-bold">
+              {detail?.trainingLoad ? (
+                <>
+                  {detail.trainingLoad}{" "}
+                  <small className="text-xs font-normal text-muted-foreground">load</small>
+                </>
+              ) : calories > 0 ? (
+                <>
+                  {calories}{" "}
+                  <small className="text-xs font-normal text-muted-foreground">kcal</small>
+                </>
+              ) : (
+                "—"
+              )}
+            </div>
+            <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
+              {detail?.intensity ? <span>IF {detail.intensity}%</span> : null}
+              {calories > 0 ? (
+                <span className="inline-flex items-center gap-0.5">
+                  <Flame className="size-3 text-amber-400" />
+                  {calories} kcal
+                </span>
+              ) : null}
+              {!detail?.intensity && !calories ? <span>Intervals.icu</span> : null}
+            </div>
+          </div>
+        </div>
+
+        {zoneSum > 0 && (
+          <section className="mt-5 rounded-md border border-border bg-background/50 p-3.5">
+            <div className="mb-2 flex items-center justify-between text-xs font-semibold">
+              <span>Zonas cardíacas</span>
+              <span className="text-[11px] font-normal text-muted-foreground">
+                Tiempo total en zonas: {duration(zoneSum)}
+              </span>
+            </div>
+            <div className="zone-bar">
+              {Array.from({ length: 5 }, (_, i) => (
+                <progress
+                  key={i}
+                  className={`zone-segment zone-${i + 1}`}
+                  value={1}
+                  max={1}
+                  style={{ flexGrow: zones[i] ?? 0 }}
+                />
+              ))}
+            </div>
+            <div className="mt-2.5 grid grid-cols-5 gap-1.5 text-center">
+              {Array.from({ length: 5 }, (_, i) => {
+                const secs = zones[i] ?? 0;
+                const pct = zoneSum ? Math.round((secs / zoneSum) * 100) : 0;
+                return (
+                  <div key={i} className="rounded border border-border/70 bg-card/70 px-1.5 py-1.5">
+                    <div className={`text-[10px] font-bold zone-text-${i + 1}`}>Z{i + 1}</div>
+                    <div className="mt-0.5 text-[11px] font-semibold text-foreground">{pct}%</div>
+                    <div className="text-[9px] text-muted-foreground">
+                      {secs
+                        ? `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`
+                        : "0:00"}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {route.length >= 2 && (
+          <ActivityRouteMap route={route} activityName={detail?.name || target.title} />
+        )}
+
+        <section className="mt-5">
+          <div className="mb-2.5 flex items-center justify-between">
+            <h3 className="flex items-center gap-2 text-xs font-semibold tracking-wide uppercase text-foreground">
+              <ActivityIcon className="size-3.5 text-primary" />
+              Parciales por kilómetro (ritmo, ppm y desnivel)
+            </h3>
+            {splits.length > 0 && (
+              <span className="text-[11px] text-muted-foreground">{splits.length} tramos</span>
+            )}
+          </div>
+
+          {loading && splits.length === 0 && (
+            <div className="flex items-center gap-2 rounded-md border border-border bg-background/50 p-4 text-xs text-muted-foreground">
+              <LoaderCircle className="size-4 animate-spin text-primary" />
+              <span>
+                Descargando recorrido GPS, parciales por km e intervalos desde Intervals.icu…
+              </span>
+            </div>
+          )}
+
+          {error && (
+            <div className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-foreground">
+              {error}
+            </div>
+          )}
+
+          {splits.length > 0 ? (
+            <div className="overflow-x-auto rounded-md border border-border bg-background/50">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground">
+                    <th className="px-3 py-2 font-semibold">Tramo</th>
+                    <th className="px-3 py-2 font-semibold">Tiempo</th>
+                    <th className="px-3 py-2 font-semibold">Ritmo</th>
+                    <th className="px-3 py-2 font-semibold">Pulsaciones</th>
+                    <th className="px-3 py-2 font-semibold">Desnivel</th>
+                    <th className="px-3 py-2 text-right font-semibold">Cadencia</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {splits.map((s, idx) => {
+                    const paceSec = paceToSeconds(s.pace);
+                    const paceRatio =
+                      paceSec && maxPaceSec > minPaceSec
+                        ? Math.max(
+                            22,
+                            Math.round(
+                              100 - ((paceSec - minPaceSec) / (maxPaceSec - minPaceSec)) * 70,
+                            ),
+                          )
+                        : 75;
+                    const hrRatio =
+                      s.hr && maxSplitHr ? Math.max(25, Math.round((s.hr / maxSplitHr) * 100)) : 0;
+                    const z = s.hr ? zone(s.hr) : 0;
+                    return (
+                      <tr
+                        key={`${s.label}-${idx}`}
+                        className="border-b border-border/50 last:border-b-0 hover:bg-secondary/30"
+                      >
+                        <td className="px-3 py-2 font-medium text-foreground">
+                          {splitLengthLabel(s)}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                          {s.seconds
+                            ? `${Math.floor(s.seconds / 60)}:${String(s.seconds % 60).padStart(2, "0")}`
+                            : "—"}
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-2">
+                            <span className="w-10 tabular-nums font-semibold">{s.pace}</span>
+                            {paceSec > 0 && (
+                              <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-secondary sm:block">
+                                <div
+                                  className="h-full rounded-full bg-primary"
+                                  style={{ width: `${paceRatio}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2">
+                          {s.hr > 0 ? (
+                            <div className="flex items-center gap-1.5">
+                              <Heart className="size-3 !text-red-500" />
+                              <span className={`w-12 tabular-nums font-semibold zone-text-${z}`}>
+                                {s.hr} ppm
+                              </span>
+                              <div className="hidden h-1.5 w-14 overflow-hidden rounded-full bg-secondary sm:block">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${hrRatio}%`,
+                                    background: `var(--zone-${z})`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                          {s.elevationGain > 0 || s.elevationLoss > 0
+                            ? `+${s.elevationGain} / -${s.elevationLoss} m`
+                            : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                          {s.cadence > 0 ? `${s.cadence} ppm` : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : !loading ? (
+            <div className="rounded-md border border-dashed border-border bg-background/30 p-4 text-xs text-muted-foreground">
+              {target.source !== "Garmin"
+                ? "Esta sesión fue registrada manualmente y no tiene parciales GPS de Intervals.icu."
+                : hasApiKey
+                  ? "Todavía no se han descargado los parciales km a km para esta actividad. Pulsa Actualizar para traerlos desde Intervals.icu."
+                  : "Configura tu API Key de Intervals.icu en Configuración API para descargar los parciales por km, desnivel y pulsaciones tramo a tramo."}
+            </div>
+          ) : null}
+        </section>
+
+        {intervals.length > 0 && (
+          <section className="mt-5">
+            <h3 className="mb-2 text-xs font-semibold tracking-wide uppercase text-foreground">
+              Intervalos y vueltas detectadas ({intervals.length})
+            </h3>
+            <div className="grid gap-1.5">
+              {intervals.map((item, idx) => (
+                <div
+                  key={`${item.label}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/70 bg-background/50 px-3 py-2 text-xs"
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                        item.type === "RECOVERY"
+                          ? "bg-secondary text-muted-foreground"
+                          : "bg-primary/15 text-primary"
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {item.distanceM >= 1000
+                        ? `${num(item.distanceM / 1000, 2)} km`
+                        : `${item.distanceM} m`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 tabular-nums">
+                    <span>
+                      {Math.floor(item.seconds / 60)}:{String(item.seconds % 60).padStart(2, "0")}
+                    </span>
+                    <span className="font-semibold">{item.pace} /km</span>
+                    {item.hr > 0 && (
+                      <span className={`inline-flex items-center gap-1 zone-text-${zone(item.hr)}`}>
+                        <Heart className="size-3 !text-red-500" />
+                        {item.hr} ppm
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {detail?.description && (
+          <section className="mt-4 rounded-md border border-border bg-background/40 p-3 text-xs text-muted-foreground">
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-foreground">
+              Notas de la actividad
+            </div>
+            <p className="whitespace-pre-wrap">{detail.description}</p>
+          </section>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

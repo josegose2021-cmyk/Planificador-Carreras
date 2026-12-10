@@ -1,0 +1,283 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { OnboardingWizard } from "@/components/onboarding-wizard";
+import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
+import { Route } from "@/routes/index";
+import {
+  computeHrZones,
+  computePlanStartDate,
+  computeTrainingPaces,
+  DEFAULT_SUB4_PROFILE,
+  duration,
+  generateTrainingPlan,
+  plan,
+  predictMarathonRiegel,
+  zone,
+  type RunnerProfile,
+} from "@/lib/training";
+
+describe("Motor generador de planes personalizados", () => {
+  it("predice el tiempo de maratón con la fórmula de Riegel", () => {
+    const from10k = predictMarathonRiegel(45 * 60, 10);
+    // 2700 * (42.195 / 10)^1.06 ~= 12413s (~3h26m53s)
+    expect(from10k).toBeGreaterThan(12000);
+    expect(from10k).toBeLessThan(12900);
+
+    const fromHm = predictMarathonRiegel(1 * 3600 + 42 * 60, 21.0975);
+    // 6120 * 2^1.06 ~= 12760s (~3h32m40s)
+    expect(fromHm).toBeGreaterThan(12400);
+    expect(fromHm).toBeLessThan(13200);
+  });
+
+  it("calcula zonas cardíacas dinámicas desde cualquier LTHR", () => {
+    const zones180 = computeHrZones(180);
+    expect(zones180).toHaveLength(5);
+    expect(zones180[0]?.range).toBe("< 146 ppm");
+    expect(zones180[1]?.range).toBe("146–160 ppm");
+    expect(zones180[2]?.range).toBe("161–167 ppm");
+    expect(zones180[3]?.range).toBe("168–180 ppm");
+    expect(zones180[4]?.range).toBe("> 180 ppm");
+
+    expect(zone(145, 180)).toBe(1);
+    expect(zone(150, 180)).toBe(2);
+    expect(zone(165, 180)).toBe(3);
+    expect(zone(175, 180)).toBe(4);
+    expect(zone(185, 180)).toBe(5);
+  });
+
+  it("adapta ritmos al tiempo objetivo", () => {
+    const p330 = computeTrainingPaces(3 * 3600 + 30 * 60);
+    expect(p330.rmHighSec).toBe(Math.round(12600 / 42.195));
+    expect(p330.rmRange).toBe("4:54–4:59");
+    expect(p330.rmLowSec).toBeLessThan(310);
+
+    const p400 = computeTrainingPaces(4 * 3600);
+    expect(p400.rmRange).toBe("5:35–5:40");
+  });
+
+  it("reproduce exactamente el plan clásico Sub-4h con el perfil de ejemplo", () => {
+    const generated = generateTrainingPlan(DEFAULT_SUB4_PROFILE);
+    expect(generated.totalWeeks).toBe(21);
+    expect(generated.plan).toEqual(plan);
+  });
+
+  it("limita el pico a 28-30 km y reduce un 10% la base para Primer Maratón", () => {
+    const base: RunnerProfile = {
+      name: "Lucía",
+      raceDate: "2027-04-25",
+      experience: "beginner",
+      targetTime: "04:15:00",
+      thresholdHr: 170,
+      totalWeeks: 21,
+      sessionsPerWeek: 4,
+      trainingDays: [0, 2, 3, 5],
+    };
+    const beginnerPlan = generateTrainingPlan(base);
+    const intermediatePlan = generateTrainingPlan({ ...base, experience: "intermediate" });
+
+    const beginnerLongRuns = beginnerPlan.plan
+      .filter((s) => s.type === "Tirada Larga")
+      .map((s) => s.km);
+    const maxBeginnerLong = Math.max(...beginnerLongRuns);
+    expect(maxBeginnerLong).toBeLessThanOrEqual(30);
+    expect(maxBeginnerLong).toBeGreaterThanOrEqual(28);
+
+    const maxInterLong = Math.max(
+      ...intermediatePlan.plan.filter((s) => s.type === "Tirada Larga").map((s) => s.km),
+    );
+    expect(maxInterLong).toBe(32);
+
+    const w1Beginner = beginnerPlan.plan.filter((s) => s.week === 1).reduce((a, s) => a + s.km, 0);
+    const w1Inter = intermediatePlan.plan.filter((s) => s.week === 1).reduce((a, s) => a + s.km, 0);
+    expect(w1Beginner).toBeLessThan(w1Inter);
+  });
+
+  it("soporta 3, 4 y 5 sesiones semanales y respeta la fecha del maratón", () => {
+    const profile3 = generateTrainingPlan({
+      name: "Ana",
+      raceDate: "2027-05-02",
+      experience: "intermediate",
+      targetTime: "03:45:00",
+      thresholdHr: 168,
+      totalWeeks: 12,
+      sessionsPerWeek: 3,
+      trainingDays: [1, 3, 6],
+    });
+    expect(profile3.plan).toHaveLength(36);
+    expect(profile3.startDate).toBe(computePlanStartDate("2027-05-02", 12));
+    expect(profile3.plan.at(-1)?.type).toBe("Maratón");
+    expect(profile3.plan.at(-1)?.date).toBe("2027-05-02");
+    expect(Object.values(profile3.weekLabels)).toContain("Pico");
+    expect(Object.values(profile3.weekLabels)).toContain("Tapering 1");
+    expect(Object.values(profile3.weekLabels)).toContain("Tapering 3");
+
+    const profile5 = generateTrainingPlan({
+      name: "Diego",
+      raceDate: "2027-05-02",
+      experience: "experienced",
+      targetTime: "03:30:00",
+      thresholdHr: 175,
+      totalWeeks: 16,
+      sessionsPerWeek: 5,
+      trainingDays: [0, 1, 2, 4, 5],
+    });
+    expect(profile5.plan).toHaveLength(80);
+    expect(profile5.plan.some((s) => /regenerativo/i.test(s.goal))).toBe(true);
+    expect(profile5.plan.at(-1)?.date).toBe("2027-05-02");
+  });
+});
+
+describe("Copia de seguridad (.json)", () => {
+  it("exporta y restaura perfil, sesiones y resultados", () => {
+    const profile: RunnerProfile = {
+      name: "Carlos",
+      raceName: "Maratón de Valencia",
+      raceDate: "2027-12-05",
+      experience: "intermediate",
+      targetTime: "03:45:00",
+      thresholdHr: 172,
+      totalWeeks: 16,
+      sessionsPerWeek: 4,
+      trainingDays: [0, 2, 3, 5],
+    };
+    const generated = generateTrainingPlan(profile);
+    const payload = buildBackupPayload({
+      profile,
+      plan: generated.plan,
+      results: {
+        "w1-s1": {
+          km: 8.2,
+          seconds: 2650,
+          hr: 149,
+          cadence: 174,
+          zones: [100, 2400, 150, 0, 0],
+          completed: true,
+          source: "manual",
+        },
+      },
+      moves: { "w1-s1": generated.plan[0]?.date ?? "2027-08-16" },
+      typeOverrides: {},
+      planOverrides: {
+        "w1-s1": { km: 11, goal: "Fartlek por sensaciones", gels: 1 },
+      },
+      garminRunTypes: {},
+      crossTraining: [],
+      inbox: { extras: [], assignments: {}, pending: [] },
+      activityDetails: {},
+      athleteId: "i99999",
+      lastSync: "07/12 10:00",
+    });
+
+    const restored = parseBackupPayload(JSON.stringify(payload));
+    expect(restored.profile.name).toBe("Carlos");
+    expect(restored.profile.raceName).toBe("Maratón de Valencia");
+    expect(restored.athleteId).toBe("i99999");
+    expect(restored.results["w1-s1"]?.km).toBe(8.2);
+    expect(restored.planOverrides?.["w1-s1"]).toEqual({
+      km: 11,
+      goal: "Fartlek por sensaciones",
+      gels: 1,
+    });
+  });
+
+  it("rechaza JSON corrupto o de otro formato", () => {
+    expect(() => parseBackupPayload("no-es-json")).toThrow();
+    expect(() => parseBackupPayload('{"version":99}')).toThrow();
+  });
+});
+
+describe("OnboardingWizard", () => {
+  it("permite completar el asistente paso a paso aplicando la sugerencia de Riegel", () => {
+    const onComplete = vi.fn();
+    const onLoadExample = vi.fn();
+
+    render(<OnboardingWizard onComplete={onComplete} onLoadExample={onLoadExample} />);
+
+    // Paso 1: Nombre y fecha
+    const nameInput = screen.getByPlaceholderText("Ej. Carlos");
+    fireEvent.change(nameInput, { target: { value: "Marta" } });
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+
+    // Paso 2: Experiencia y marca reciente con fórmula de Riegel
+    fireEvent.click(screen.getByRole("button", { name: /Primer Maratón/i }));
+    const recentInput = screen.getByPlaceholderText("45:00");
+    fireEvent.change(recentInput, { target: { value: "45:00" } });
+
+    expect(screen.getByTestId("riegel-suggestion-badge")).toBeInTheDocument();
+    const expectedRiegel = duration(predictMarathonRiegel(45 * 60, 10));
+    expect(screen.getByTestId("riegel-suggestion-badge")).toHaveTextContent(expectedRiegel);
+
+    fireEvent.click(screen.getByRole("button", { name: /Aplicar tiempo sugerido/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+
+    // Paso 3: Objetivo y LTHR
+    const targetInput = screen.getByDisplayValue(expectedRiegel);
+    expect(targetInput).toBeInTheDocument();
+    const lthrInput = screen.getByPlaceholderText("166");
+    fireEvent.change(lthrInput, { target: { value: "176" } });
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+
+    // Paso 4: Duración del plan (12 semanas)
+    fireEvent.click(screen.getByRole("button", { name: "12 semanas" }));
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+
+    // Paso 5: Días semanales (3 días)
+    fireEvent.click(screen.getByRole("button", { name: /3 días/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+
+    // Paso 6: Intervals.icu -> Configurar más tarde
+    fireEvent.click(screen.getByRole("button", { name: /Configurar más tarde/i }));
+
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    const arg = onComplete.mock.calls[0]?.[0];
+    expect(arg?.profile.name).toBe("Marta");
+    expect(arg?.profile.experience).toBe("beginner");
+    expect(arg?.profile.targetTime).toBe(expectedRiegel);
+    expect(arg?.profile.thresholdHr).toBe(176);
+    expect(arg?.profile.totalWeeks).toBe(12);
+    expect(arg?.profile.sessionsPerWeek).toBe(3);
+    expect(arg?.intervalsKey).toBe("");
+  });
+
+  it("permite cargar el plan de ejemplo Sub-4h desde el acceso discreto", () => {
+    const onLoadExample = vi.fn();
+    render(<OnboardingWizard onComplete={vi.fn()} onLoadExample={onLoadExample} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Cargar plan de ejemplo \(21 semanas Sub-4h\)/i }),
+    );
+    expect(onLoadExample).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Cabecera del Dashboard y edición de Nombre del corredor", () => {
+  it("muestra 'Corredor' si no hay nombre y permite editarlo desde Configuración guardándolo en localStorage", () => {
+    if (!("ResizeObserver" in globalThis)) {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+    localStorage.clear();
+    localStorage.setItem("sub4-profile", JSON.stringify(DEFAULT_SUB4_PROFILE));
+
+    const Dashboard = Route.options.component;
+    if (!Dashboard) throw new Error("Missing dashboard component");
+
+    render(<Dashboard />);
+
+    expect(screen.queryByText(/EL OBJETIVO ESTÁ CLARO/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("hero-runner-name")).toHaveTextContent("Corredor");
+
+    fireEvent.click(screen.getByRole("button", { name: /Configuración/i }));
+
+    const nameInput = screen.getByPlaceholderText("Corredor");
+    fireEvent.change(nameInput, { target: { value: "Javier" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Guardar$/i }));
+
+    expect(screen.getByTestId("hero-runner-name")).toHaveTextContent("Javier");
+    const saved = JSON.parse(localStorage.getItem("sub4-profile") ?? "{}") as RunnerProfile;
+    expect(saved.name).toBe("Javier");
+  });
+});

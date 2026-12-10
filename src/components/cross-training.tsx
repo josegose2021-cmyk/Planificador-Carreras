@@ -1,0 +1,448 @@
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  Activity,
+  Bike,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Dumbbell,
+  Flame,
+  Heart,
+  Pencil,
+  Plus,
+  Timer,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  crossSummary,
+  crossTrainingForWeek,
+  currentWeek,
+  duration,
+  isDate,
+  parseDuration,
+  plan,
+  sortCrossTraining,
+  START,
+  weekDays,
+  type CrossCategory,
+  type CrossTraining,
+  type Session,
+} from "@/lib/training";
+
+const labels = { gym: "Gimnasio", bike: "Bici", other: "Otro" };
+const icons = { gym: Dumbbell, bike: Bike, other: Activity };
+const types: Record<string, string> = {
+  WeightTraining: "Fuerza",
+  Strength: "Fuerza",
+  Workout: "Gimnasio",
+  Ride: "Ciclismo",
+  VirtualRide: "Bici indoor",
+  MountainBikeRide: "Bici de montaña",
+  Swim: "Natación",
+};
+const num = (value: number) => value.toLocaleString("es", { maximumFractionDigits: 1 });
+
+export function CrossTrainingSection({
+  extras,
+  today,
+  onSave,
+  onInspect,
+  sessions = plan,
+  startDate = START,
+  totalWeeks = 21,
+}: {
+  extras: CrossTraining[];
+  today: string;
+  onSave: (extra: CrossTraining) => void;
+  onInspect?: (extra: CrossTraining) => void;
+  sessions?: Session[];
+  startDate?: string;
+  totalWeeks?: number;
+}) {
+  const [filter, setFilter] = useState<CrossCategory | "all">("all");
+  const [editing, setEditing] = useState<CrossTraining | null>(null);
+  const [adding, setAdding] = useState(false);
+  const actualWeek = currentWeek(today, startDate, totalWeeks);
+  const [selected, setSelected] = useState<number | "all">(actualWeek);
+  useEffect(() => {
+    setSelected(currentWeek(today, startDate, totalWeeks));
+  }, [today, startDate, totalWeeks]);
+  const weekExtras = crossTrainingForWeek(extras, selected, sessions);
+  const summary = crossSummary(weekExtras);
+  const visible = sortCrossTraining(weekExtras, filter === "all" ? undefined : filter);
+  const weekSession = sessions.find((session) => session.week === selected);
+  const dates = weekSession ? weekDays(weekSession.date) : [];
+  const dateLabel = (date: string) =>
+    new Date(`${date}T12:00:00`).toLocaleDateString("es", { day: "numeric", month: "short" });
+  return (
+    <section id="cross-training" className="cross-section" aria-labelledby="cross-title">
+      <div className="training-heading">
+        <h2 id="cross-title">Entrenamiento Cruzado y Extras</h2>
+        <Button variant="outline" onClick={() => setAdding(true)}>
+          <Plus />
+          Añadir extra manual
+        </Button>
+      </div>
+      <dl className="cross-summary">
+        <div className="cross-gym">
+          <dt>
+            <Dumbbell />
+            Sesiones de gimnasio / fuerza
+          </dt>
+          <dd>
+            {summary.gym}
+            <small>{summary.gym === 1 ? "sesión" : "sesiones"}</small>
+          </dd>
+        </div>
+        <div className="cross-bike">
+          <dt>
+            <Bike />
+            {selected === "all" ? "Bicicleta acumulada" : "Bicicleta"}
+          </dt>
+          <dd>
+            {summary.bike}
+            <small>
+              {summary.bike === 1 ? "sesión" : "sesiones"} · {num(summary.bikeKm)} km
+            </small>
+          </dd>
+        </div>
+        <div>
+          <dt>
+            <Timer />
+            Tiempo de entrenamiento cruzado
+          </dt>
+          <dd>{duration(summary.seconds)}</dd>
+        </div>
+      </dl>
+      <div className="week-controls">
+        <div className="weeks" aria-label="Seleccionar semana de entrenamiento cruzado">
+          {Array.from({ length: totalWeeks }, (_, i) => (
+            <Button
+              key={i}
+              variant="ghost"
+              aria-pressed={selected === i + 1}
+              className={`week-button ${selected === i + 1 ? "selected" : ""} ${actualWeek === i + 1 ? "current" : ""}`}
+              onClick={() => setSelected(i + 1)}
+            >
+              S{i + 1}
+              {actualWeek === i + 1 && <i />}
+            </Button>
+          ))}
+        </div>
+        <Button
+          variant={selected === "all" ? "secondary" : "outline"}
+          onClick={() => setSelected("all")}
+        >
+          Todas las semanas
+        </Button>
+      </div>
+      <div className="week-heading">
+        <div className="week-title">
+          {selected !== "all" && (
+            <div className="week-arrows">
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Semana anterior de extras"
+                disabled={selected === 1}
+                onClick={() => setSelected(selected - 1)}
+              >
+                <ChevronLeft />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Semana siguiente de extras"
+                disabled={selected === totalWeeks}
+                onClick={() => setSelected(selected + 1)}
+              >
+                <ChevronRight />
+              </Button>
+            </div>
+          )}
+          <h3>
+            {selected === "all"
+              ? `Las ${totalWeeks} semanas · Extras`
+              : `Semana ${selected} · Extras`}
+          </h3>
+          {selected === actualWeek && <span className="current-tag">SEMANA ACTUAL</span>}
+          {dates[0] && dates[6] && (
+            <span>
+              {dateLabel(dates[0])} — {dateLabel(dates[6])}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="cross-toolbar">
+        <div className="filters" aria-label="Filtrar entrenamiento cruzado">
+          {(
+            [
+              ["all", "Todos"],
+              ["gym", "Gimnasio"],
+              ["bike", "Bici"],
+            ] as const
+          ).map(([value, label]) => (
+            <Button
+              key={value}
+              variant="ghost"
+              aria-pressed={filter === value}
+              className={filter === value ? "filter-active" : ""}
+              onClick={() => setFilter(value)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        <span>
+          {visible.length} {visible.length === 1 ? "sesión" : "sesiones"}
+        </span>
+      </div>
+      <div className="cross-grid">
+        {visible.map((extra) => {
+          const Icon = icons[extra.category];
+          const inspectable = Boolean(onInspect);
+          return (
+            <article
+              className={`cross-card cross-${extra.category} ${inspectable ? "cursor-pointer" : ""}`}
+              key={extra.id}
+              onClick={inspectable ? () => onInspect?.(extra) : undefined}
+            >
+              <div className="cross-card-top">
+                <time dateTime={extra.date}>
+                  {new Date(`${extra.date}T12:00:00`).toLocaleDateString("es", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                </time>
+                <span className="cross-source">
+                  {extra.source}
+                  {extra.source === "Garmin" && inspectable ? " · Ver detalle" : ""}
+                </span>
+              </div>
+              <div className="cross-badge">
+                <Icon />
+                {labels[extra.category]}
+              </div>
+              <h3>{types[extra.type] ?? extra.type}</h3>
+              <dl className="cross-stats">
+                <div>
+                  <dt>
+                    <Timer />
+                    Duración
+                  </dt>
+                  <dd>{duration(extra.seconds)}</dd>
+                </div>
+                {extra.category === "bike" && (
+                  <div>
+                    <dt>
+                      <Bike />
+                      Distancia
+                    </dt>
+                    <dd>
+                      {num(extra.km)} <small>km</small>
+                    </dd>
+                  </div>
+                )}
+                {extra.hr > 0 && (
+                  <div>
+                    <dt>
+                      <Heart className="!text-red-500" />
+                      Pulsaciones medias
+                    </dt>
+                    <dd>
+                      {num(extra.hr)} <small>ppm</small>
+                    </dd>
+                  </div>
+                )}
+                {extra.calories > 0 && (
+                  <div>
+                    <dt>
+                      <Flame />
+                      Calorías
+                    </dt>
+                    <dd>
+                      {num(extra.calories)} <small>kcal</small>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+              <Button
+                variant="ghost"
+                className="cross-edit"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditing(extra);
+                }}
+              >
+                <Pencil />
+                Editar extra
+              </Button>
+            </article>
+          );
+        })}
+      </div>
+      {!visible.length && (
+        <p className="no-sessions">
+          {selected === "all"
+            ? "No hay entrenamientos extra en este filtro."
+            : "No hay entrenamientos extra en esta semana con el filtro seleccionado."}
+        </p>
+      )}
+      <Dialog
+        open={adding || editing !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAdding(false);
+            setEditing(null);
+          }
+        }}
+      >
+        <DialogContent>
+          {(adding || editing) && (
+            <ExtraForm
+              key={editing?.id ?? "new"}
+              extra={editing}
+              today={today}
+              onSave={(extra) => {
+                onSave(extra);
+                setAdding(false);
+                setEditing(null);
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+function ExtraForm({
+  extra,
+  today,
+  onSave,
+}: {
+  extra: CrossTraining | null;
+  today: string;
+  onSave: (extra: CrossTraining) => void;
+}) {
+  const [category, setCategory] = useState<CrossCategory>(extra?.category ?? "gym");
+  const [error, setError] = useState("");
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      const date = String(data.get("date"));
+      const seconds = parseDuration(String(data.get("time")));
+      if (!isDate(date) || seconds <= 0)
+        throw new Error("Revisa la fecha e introduce una duración mayor que cero.");
+      onSave({
+        id: extra?.id ?? `manual-cross-${crypto.randomUUID()}`,
+        date,
+        category,
+        type:
+          category === extra?.category
+            ? extra.type
+            : category === "gym"
+              ? "Strength"
+              : category === "bike"
+                ? "Ride"
+                : "Otro",
+        seconds,
+        km: category === "bike" ? Number(data.get("km")) : 0,
+        hr: Number(data.get("hr")),
+        calories: Number(data.get("calories")),
+        source: "manual",
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Revisa los datos.");
+    }
+  }
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {extra ? "Editar entrenamiento extra" : "Añadir entrenamiento extra"}
+        </DialogTitle>
+        <DialogDescription>Gimnasio, bici y otras actividades.</DialogDescription>
+      </DialogHeader>
+      <form className="dialog-form" onSubmit={submit}>
+        <div className="quick-days" role="group" aria-label="Tipo de entrenamiento extra">
+          {(["gym", "bike", "other"] as const).map((value) => {
+            const Icon = icons[value];
+            return (
+              <Button
+                key={value}
+                type="button"
+                variant={category === value ? "secondary" : "outline"}
+                aria-pressed={category === value}
+                onClick={() => setCategory(value)}
+              >
+                <Icon />
+                {labels[value]}
+              </Button>
+            );
+          })}
+        </div>
+        <div className="form-grid">
+          <label>
+            Fecha
+            <input type="date" name="date" defaultValue={extra?.date ?? today} required />
+          </label>
+          <label>
+            Duración (HH:MM:SS)
+            <input
+              name="time"
+              defaultValue={duration(extra?.seconds ?? 0)}
+              placeholder="HH:MM:SS"
+              required
+            />
+          </label>
+          {category === "bike" && (
+            <label>
+              Distancia (km)
+              <input
+                type="number"
+                name="km"
+                min="0"
+                step="0.01"
+                defaultValue={extra?.km ?? 0}
+                required
+              />
+            </label>
+          )}
+          <label>
+            Pulsaciones medias (opcional)
+            <input type="number" name="hr" min="0" max="250" defaultValue={extra?.hr || ""} />
+          </label>
+          <label>
+            Calorías (opcional)
+            <input
+              type="number"
+              name="calories"
+              min="0"
+              step="1"
+              defaultValue={extra?.calories || ""}
+            />
+          </label>
+        </div>
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        )}
+        <Button type="submit">
+          <Check />
+          Guardar extra
+        </Button>
+      </form>
+    </>
+  );
+}

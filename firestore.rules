@@ -1,0 +1,542 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidZoneVal(v) {
+      return v is number && v >= 0 && v <= 200000;
+    }
+
+    function isValidZones(zones) {
+      return zones is list &&
+        zones.size() <= 5 &&
+        (zones.size() < 1 || isValidZoneVal(zones[0])) &&
+        (zones.size() < 2 || isValidZoneVal(zones[1])) &&
+        (zones.size() < 3 || isValidZoneVal(zones[2])) &&
+        (zones.size() < 4 || isValidZoneVal(zones[3])) &&
+        (zones.size() < 5 || isValidZoneVal(zones[4]));
+    }
+
+    function isValidWeekdayVal(v) {
+      return v is number && v >= 0 && v <= 6;
+    }
+
+    function isValidTrainingDays(days) {
+      return days is list &&
+        days.size() >= 1 &&
+        days.size() <= 7 &&
+        (days.size() < 1 || isValidWeekdayVal(days[0])) &&
+        (days.size() < 2 || isValidWeekdayVal(days[1])) &&
+        (days.size() < 3 || isValidWeekdayVal(days[2])) &&
+        (days.size() < 4 || isValidWeekdayVal(days[3])) &&
+        (days.size() < 5 || isValidWeekdayVal(days[4])) &&
+        (days.size() < 6 || isValidWeekdayVal(days[5])) &&
+        (days.size() < 7 || isValidWeekdayVal(days[6]));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        data.email is string && data.email.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRunnerProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'profileId', 'name', 'raceName', 'raceDate', 'experience',
+          'recentDistance', 'recentTime', 'targetTime', 'thresholdHr', 'totalWeeks',
+          'sessionsPerWeek', 'trainingDays', 'isExamplePlan', 'profileCreatedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'profileId', 'name', 'raceName', 'raceDate', 'experience',
+          'recentDistance', 'recentTime', 'targetTime', 'thresholdHr', 'totalWeeks',
+          'sessionsPerWeek', 'trainingDays', 'isExamplePlan', 'profileCreatedAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 128 &&
+        data.name is string && data.name.size() <= 80 &&
+        data.raceName is string && data.raceName.size() <= 120 &&
+        isIsoDate(data.raceDate) &&
+        data.experience in ['beginner', 'intermediate', 'experienced'] &&
+        data.recentDistance in ['', '10k', 'hm'] &&
+        data.recentTime is string && data.recentTime.size() <= 16 &&
+        data.targetTime is string && data.targetTime.size() >= 1 && data.targetTime.size() <= 16 &&
+        data.thresholdHr is number && data.thresholdHr >= 100 && data.thresholdHr <= 230 &&
+        data.totalWeeks is number && data.totalWeeks >= 8 && data.totalWeeks <= 24 &&
+        data.sessionsPerWeek in [3, 4, 5] &&
+        isValidTrainingDays(data.trainingDays) &&
+        data.isExamplePlan is bool &&
+        data.profileCreatedAt is string && data.profileCreatedAt.size() <= 40 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSessionResult(data) {
+      return data.keys().hasAll(['ownerId', 'sessionId', 'km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'sessionId', 'km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+        data.km is number && data.km >= 0 && data.km <= 300 &&
+        data.seconds is number && data.seconds >= 0 && data.seconds <= 200000 &&
+        data.hr is number && data.hr >= 0 && data.hr <= 260 &&
+        data.cadence is number && data.cadence >= 0 && data.cadence <= 350 &&
+        isValidZones(data.zones) &&
+        data.completed is bool &&
+        data.source in ['manual', 'Garmin'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSessionMove(data) {
+      return data.keys().hasAll(['ownerId', 'sessionId', 'date', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'sessionId', 'date', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+        isIsoDate(data.date) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCrossTraining(data) {
+      return data.keys().hasAll(['ownerId', 'entryId', 'date', 'category', 'type', 'seconds', 'km', 'hr', 'calories', 'source', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'entryId', 'date', 'category', 'type', 'seconds', 'km', 'hr', 'calories', 'source', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.entryId is string && data.entryId.size() >= 1 && data.entryId.size() <= 128 &&
+        isIsoDate(data.date) &&
+        data.category in ['gym', 'bike', 'other'] &&
+        data.type is string && data.type.size() >= 1 && data.type.size() <= 64 &&
+        data.seconds is number && data.seconds >= 0 && data.seconds <= 200000 &&
+        data.km is number && data.km >= 0 && data.km <= 1000 &&
+        data.hr is number && data.hr >= 0 && data.hr <= 260 &&
+        data.calories is number && data.calories >= 0 && data.calories <= 20000 &&
+        data.source in ['manual', 'Garmin'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExtraSession(data) {
+      return data.keys().hasAll(['ownerId', 'sessionId', 'date', 'week', 'type', 'km', 'goal', 'gels', 'extra', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'sessionId', 'date', 'week', 'type', 'km', 'goal', 'gels', 'extra', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+        isIsoDate(data.date) &&
+        data.week is number && data.week >= 1 && data.week <= 24 &&
+        data.type in ['Carrera Grupo', 'Carrera Suave', 'Tirada Larga', 'Activación', 'Maratón', 'Trail', '10K', 'Media'] &&
+        data.km is number && data.km >= 0 && data.km <= 300 &&
+        data.goal is string && data.goal.size() <= 200 &&
+        data.gels is number && data.gels >= 0 && data.gels <= 30 &&
+        data.extra is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityAssignment(data) {
+      return data.keys().hasAll(['ownerId', 'activityKey', 'targetSessionId', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'activityKey', 'targetSessionId', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.activityKey is string && data.activityKey.size() >= 1 && data.activityKey.size() <= 200 &&
+        data.targetSessionId is string && data.targetSessionId.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateSettings(data) {
+      return data.keys().hasAll(['ownerId', 'athleteId', 'intervalsKey', 'lastSync', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'athleteId', 'intervalsKey', 'lastSync', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.athleteId is string && data.athleteId.size() <= 64 &&
+        data.intervalsKey is string && data.intervalsKey.size() <= 256 &&
+        data.lastSync is string && data.lastSync.size() <= 64 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSplitList(items) {
+      return items is list &&
+        items.size() <= 100 &&
+        (items.size() == 0 || items[0] is map);
+    }
+
+    function isValidRoute(points) {
+      return points is list &&
+        points.size() <= 250 &&
+        (
+          points.size() == 0 ||
+          (
+            points[0] is map &&
+            points[0].keys().hasAll(['lat', 'lng']) &&
+            points[0].keys().hasOnly(['lat', 'lng']) &&
+            points[0].lat is number && points[0].lat >= -90 && points[0].lat <= 90 &&
+            points[0].lng is number && points[0].lng >= -180 && points[0].lng <= 180
+          )
+        );
+    }
+
+    function isValidActivityDetail(data) {
+      return data.keys().hasAll(['ownerId', 'detailKey', 'activityId', 'name', 'startTime', 'startDateLocal', 'elapsedSeconds', 'movingSeconds', 'distanceKm', 'elevationGain', 'elevationLoss', 'avgHr', 'maxHr', 'avgCadence', 'maxCadence', 'calories', 'trainingLoad', 'intensity', 'trimp', 'deviceName', 'description', 'zones', 'splits', 'intervals', 'route', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'detailKey', 'activityId', 'name', 'startTime', 'startDateLocal', 'elapsedSeconds', 'movingSeconds', 'distanceKm', 'elevationGain', 'elevationLoss', 'avgHr', 'maxHr', 'avgCadence', 'maxCadence', 'calories', 'trainingLoad', 'intensity', 'trimp', 'deviceName', 'description', 'zones', 'splits', 'intervals', 'route', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.detailKey is string && data.detailKey.size() >= 1 && data.detailKey.size() <= 128 &&
+        data.activityId is string && data.activityId.size() <= 128 &&
+        data.name is string && data.name.size() <= 160 &&
+        data.startTime is string && data.startTime.size() <= 16 &&
+        data.startDateLocal is string && data.startDateLocal.size() <= 40 &&
+        data.elapsedSeconds is number && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 200000 &&
+        data.movingSeconds is number && data.movingSeconds >= 0 && data.movingSeconds <= 200000 &&
+        data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 1000 &&
+        data.elevationGain is number && data.elevationGain >= 0 && data.elevationGain <= 30000 &&
+        data.elevationLoss is number && data.elevationLoss >= 0 && data.elevationLoss <= 30000 &&
+        data.avgHr is number && data.avgHr >= 0 && data.avgHr <= 260 &&
+        data.maxHr is number && data.maxHr >= 0 && data.maxHr <= 260 &&
+        data.avgCadence is number && data.avgCadence >= 0 && data.avgCadence <= 350 &&
+        data.maxCadence is number && data.maxCadence >= 0 && data.maxCadence <= 350 &&
+        data.calories is number && data.calories >= 0 && data.calories <= 20000 &&
+        data.trainingLoad is number && data.trainingLoad >= 0 && data.trainingLoad <= 5000 &&
+        data.intensity is number && data.intensity >= 0 && data.intensity <= 500 &&
+        data.trimp is number && data.trimp >= 0 && data.trimp <= 5000 &&
+        data.deviceName is string && data.deviceName.size() <= 100 &&
+        data.description is string && data.description.size() <= 1000 &&
+        isValidZones(data.zones) &&
+        isValidSplitList(data.splits) &&
+        isValidSplitList(data.intervals) &&
+        isValidRoute(data.route) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSessionTypeOverride(data) {
+      return data.keys().hasAll(['ownerId', 'sessionId', 'type', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'sessionId', 'type', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+        data.type in ['Carrera Grupo', 'Carrera Suave', 'Tirada Larga', 'Activación', 'Maratón', 'Trail', '10K', 'Media'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSessionPlanOverride(data) {
+      return data.keys().hasAll(['ownerId', 'sessionId', 'km', 'goal', 'gels', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'sessionId', 'km', 'goal', 'gels', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+        data.km is number && data.km >= 0 && data.km <= 300 &&
+        data.goal is string && data.goal.size() <= 200 &&
+        data.gels is number && data.gels >= 0 && data.gels <= 30 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSessionGarminTypeOverride(data) {
+      return data.keys().hasAll(['ownerId', 'sessionId', 'garminType', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'sessionId', 'garminType', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+        data.garminType in ['Carrera', 'Trail running', 'Carrera en cinta', 'Carrera en pista', 'Carrera virtual', 'Ultra trail', 'Carrera de obstáculos'] &&
+        data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isVerified() &&
+        isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isVerified() &&
+        isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+
+      match /runnerProfiles/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidRunnerProfile(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidRunnerProfile(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().profileId == existing().profileId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'raceName', 'raceDate', 'experience', 'recentDistance',
+            'recentTime', 'targetTime', 'thresholdHr', 'totalWeeks', 'sessionsPerWeek',
+            'trainingDays', 'isExamplePlan', 'profileCreatedAt', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /sessionResults/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidSessionResult(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidSessionResult(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /sessionMoves/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidSessionMove(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidSessionMove(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /crossTrainings/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidCrossTraining(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidCrossTraining(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().entryId == existing().entryId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'category', 'type', 'seconds', 'km', 'hr', 'calories', 'source', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /extraSessions/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidExtraSession(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidExtraSession(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'week', 'type', 'km', 'goal', 'gels', 'extra', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /activityAssignments/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidActivityAssignment(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidActivityAssignment(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().activityKey == existing().activityKey &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['targetSessionId', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /privateSettings/{settingId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(settingId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(settingId) &&
+          isValidPrivateSettings(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(settingId) &&
+          isValidPrivateSettings(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['athleteId', 'intervalsKey', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastSync', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['athleteId', 'intervalsKey', 'lastSync', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(settingId);
+      }
+
+      match /activityDetails/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidActivityDetail(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidActivityDetail(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().detailKey == existing().detailKey &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'activityId', 'name', 'startTime', 'startDateLocal', 'elapsedSeconds', 'movingSeconds',
+            'distanceKm', 'elevationGain', 'elevationLoss', 'avgHr', 'maxHr', 'avgCadence', 'maxCadence',
+            'calories', 'trainingLoad', 'intensity', 'trimp', 'deviceName', 'description',
+            'zones', 'splits', 'intervals', 'route', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /sessionTypes/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidSessionTypeOverride(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidSessionTypeOverride(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['type', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /sessionPlanOverrides/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidSessionPlanOverride(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidSessionPlanOverride(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['km', 'goal', 'gels', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /sessionGarminTypes/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidSessionGarminTypeOverride(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidSessionGarminTypeOverride(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['garminType', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+    }
+  }
+}

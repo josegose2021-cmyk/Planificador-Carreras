@@ -1,0 +1,691 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated runner profile storing account identity.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Runner display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Runner email address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile last update server timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "SessionResult": {
+      "title": "SessionResult",
+      "description": "Recorded metrics for a marathon plan or extra running session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "km": {
+          "type": "number"
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "hr": {
+          "type": "number"
+        },
+        "cadence": {
+          "type": "number"
+        },
+        "zones": {
+          "type": "array",
+          "description": "Seconds spent in each of the 5 heart rate zones."
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["manual", "Garmin"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "sessionId",
+        "km",
+        "seconds",
+        "hr",
+        "cadence",
+        "zones",
+        "completed",
+        "source",
+        "updatedAt"
+      ]
+    },
+    "SessionMove": {
+      "title": "SessionMove",
+      "description": "Rescheduled date override for a planned training session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "sessionId", "date", "updatedAt"]
+    },
+    "CrossTrainingEntry": {
+      "title": "CrossTrainingEntry",
+      "description": "Strength, cycling, or complementary training entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "entryId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "category": {
+          "type": "string",
+          "enum": ["gym", "bike", "other"]
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "km": {
+          "type": "number"
+        },
+        "hr": {
+          "type": "number"
+        },
+        "calories": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["manual", "Garmin"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "entryId",
+        "date",
+        "category",
+        "type",
+        "seconds",
+        "km",
+        "hr",
+        "calories",
+        "source",
+        "updatedAt"
+      ]
+    },
+    "ExtraSession": {
+      "title": "ExtraSession",
+      "description": "Additional running session accepted outside the 84 planned sessions.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "week": {
+          "type": "number"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "Carrera Grupo",
+            "Carrera Suave",
+            "Tirada Larga",
+            "Activación",
+            "Maratón",
+            "Trail",
+            "10K",
+            "Media"
+          ]
+        },
+        "km": {
+          "type": "number"
+        },
+        "goal": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "gels": {
+          "type": "number"
+        },
+        "extra": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "sessionId",
+        "date",
+        "week",
+        "type",
+        "km",
+        "goal",
+        "gels",
+        "extra",
+        "updatedAt"
+      ]
+    },
+    "ActivityAssignment": {
+      "title": "ActivityAssignment",
+      "description": "Mapping between a Garmin/Intervals activity key and a training session ID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "activityKey": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "targetSessionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "activityKey", "targetSessionId", "updatedAt"]
+    },
+    "PrivateSettings": {
+      "title": "PrivateSettings",
+      "description": "User-private Intervals.icu integration settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "athleteId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "intervalsKey": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "lastSync": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "athleteId", "intervalsKey", "lastSync", "updatedAt"]
+    },
+    "ActivityDetailDoc": {
+      "title": "ActivityDetailDoc",
+      "description": "Extended Intervals.icu activity telemetry, start time, elevation, load, and km splits.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "detailKey": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "activityId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "startDateLocal": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "elapsedSeconds": {
+          "type": "number"
+        },
+        "movingSeconds": {
+          "type": "number"
+        },
+        "distanceKm": {
+          "type": "number"
+        },
+        "elevationGain": {
+          "type": "number"
+        },
+        "elevationLoss": {
+          "type": "number"
+        },
+        "avgHr": {
+          "type": "number"
+        },
+        "maxHr": {
+          "type": "number"
+        },
+        "avgCadence": {
+          "type": "number"
+        },
+        "maxCadence": {
+          "type": "number"
+        },
+        "calories": {
+          "type": "number"
+        },
+        "trainingLoad": {
+          "type": "number"
+        },
+        "intensity": {
+          "type": "number"
+        },
+        "trimp": {
+          "type": "number"
+        },
+        "deviceName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "zones": {
+          "type": "array"
+        },
+        "splits": {
+          "type": "array"
+        },
+        "intervals": {
+          "type": "array"
+        },
+        "route": {
+          "type": "array",
+          "description": "Simplified GPS route points ({ lat, lng })."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "detailKey",
+        "activityId",
+        "name",
+        "startTime",
+        "startDateLocal",
+        "elapsedSeconds",
+        "movingSeconds",
+        "distanceKm",
+        "elevationGain",
+        "elevationLoss",
+        "avgHr",
+        "maxHr",
+        "avgCadence",
+        "maxCadence",
+        "calories",
+        "trainingLoad",
+        "intensity",
+        "trimp",
+        "deviceName",
+        "description",
+        "zones",
+        "splits",
+        "intervals",
+        "route",
+        "updatedAt"
+      ]
+    },
+    "SessionTypeOverride": {
+      "title": "SessionTypeOverride",
+      "description": "Custom session type override for a running session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "Carrera Grupo",
+            "Carrera Suave",
+            "Tirada Larga",
+            "Activación",
+            "Maratón",
+            "Trail",
+            "10K",
+            "Media"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "sessionId", "type", "updatedAt"]
+    },
+    "SessionGarminTypeOverride": {
+      "title": "SessionGarminTypeOverride",
+      "description": "Custom Garmin running activity type override for a running session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "garminType": {
+          "type": "string",
+          "enum": [
+            "Carrera",
+            "Trail running",
+            "Carrera en cinta",
+            "Carrera en pista",
+            "Carrera virtual",
+            "Ultra trail",
+            "Carrera de obstáculos"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "sessionId", "garminType", "updatedAt"]
+    },
+    "RunnerProfileConfig": {
+      "title": "RunnerProfileConfig",
+      "description": "Personalized runner profile and marathon plan configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "raceName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "raceDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "experience": {
+          "type": "string",
+          "enum": ["beginner", "intermediate", "experienced"]
+        },
+        "recentDistance": {
+          "type": "string",
+          "enum": ["", "10k", "hm"]
+        },
+        "recentTime": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "targetTime": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "thresholdHr": {
+          "type": "number"
+        },
+        "totalWeeks": {
+          "type": "number"
+        },
+        "sessionsPerWeek": {
+          "type": "number"
+        },
+        "trainingDays": {
+          "type": "array",
+          "description": "Weekday indices (0=Mon..6=Sun) when the runner trains."
+        },
+        "isExamplePlan": {
+          "type": "boolean"
+        },
+        "profileCreatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "profileId",
+        "name",
+        "raceName",
+        "raceDate",
+        "experience",
+        "recentDistance",
+        "recentTime",
+        "targetTime",
+        "thresholdHr",
+        "totalWeeks",
+        "sessionsPerWeek",
+        "trainingDays",
+        "isExamplePlan",
+        "profileCreatedAt",
+        "updatedAt"
+      ]
+    },
+    "SessionPlanOverride": {
+      "title": "SessionPlanOverride",
+      "description": "Custom planned km, workout goal, and gel count override for a planned session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "km": {
+          "type": "number"
+        },
+        "goal": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "gels": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "sessionId", "km", "goal", "gels", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private runner profile document."
+    },
+    "/users/{userId}/runnerProfiles/{docId}": {
+      "schema": {
+        "$ref": "#/entities/RunnerProfileConfig"
+      },
+      "description": "Personalized runner name and marathon training plan configuration."
+    },
+    "/users/{userId}/sessionResults/{docId}": {
+      "schema": {
+        "$ref": "#/entities/SessionResult"
+      },
+      "description": "Completed or edited running session results."
+    },
+    "/users/{userId}/sessionMoves/{docId}": {
+      "schema": {
+        "$ref": "#/entities/SessionMove"
+      },
+      "description": "Rescheduled session date overrides."
+    },
+    "/users/{userId}/sessionTypes/{docId}": {
+      "schema": {
+        "$ref": "#/entities/SessionTypeOverride"
+      },
+      "description": "Edited session type overrides."
+    },
+    "/users/{userId}/sessionPlanOverrides/{docId}": {
+      "schema": {
+        "$ref": "#/entities/SessionPlanOverride"
+      },
+      "description": "Edited planned session distance, goal, and gel count overrides."
+    },
+    "/users/{userId}/sessionGarminTypes/{docId}": {
+      "schema": {
+        "$ref": "#/entities/SessionGarminTypeOverride"
+      },
+      "description": "Edited Garmin running type overrides."
+    },
+    "/users/{userId}/crossTrainings/{docId}": {
+      "schema": {
+        "$ref": "#/entities/CrossTrainingEntry"
+      },
+      "description": "Cross-training sessions (gym, bike, other)."
+    },
+    "/users/{userId}/extraSessions/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ExtraSession"
+      },
+      "description": "Extra running sessions accepted from Garmin sync."
+    },
+    "/users/{userId}/activityAssignments/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ActivityAssignment"
+      },
+      "description": "Garmin activity reconciliation assignments."
+    },
+    "/users/{userId}/privateSettings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/PrivateSettings"
+      },
+      "description": "User-private Intervals.icu configuration."
+    },
+    "/users/{userId}/activityDetails/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ActivityDetailDoc"
+      },
+      "description": "Extended Intervals.icu activity telemetry and km splits."
+    }
+  }
+}

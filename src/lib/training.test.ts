@@ -1,0 +1,344 @@
+import { describe, it, expect } from "vitest";
+import {
+  plan,
+  SESSION_TYPES,
+  applyPlanOverrides,
+  applyTypeOverrides,
+  zone,
+  daysToRace,
+  currentWeek,
+  matchActivities,
+  pace,
+  duration,
+  parseDuration,
+  distanceStatus,
+  currentMilestone,
+  mergeSynced,
+  extractActivityDetail,
+  computeKmSplits,
+  extractRoutePoints,
+  mergeActivityDetails,
+  GARMIN_RUN_TYPES,
+  detectGarminRunType,
+  runTypeHeadline,
+  sessionBreakdown,
+} from "./training";
+describe("Plan exacto del maratón", () => {
+  it("no sobrescribe una sesión editada a mano al sincronizar", () => {
+    const manual = {
+      km: 20,
+      seconds: 7000,
+      hr: 140,
+      cadence: 170,
+      zones: [],
+      completed: true,
+      source: "manual" as const,
+    };
+    const garmin = { ...manual, km: 18, source: "Garmin" as const };
+    expect(mergeSynced({ "w1-s4": manual }, { "w1-s4": garmin, "w1-s1": garmin })).toEqual({
+      "w1-s4": manual,
+      "w1-s1": garmin,
+    });
+  });
+  it.each([
+    ["2026-12-04", "Trail de Cercedilla"],
+    ["2026-12-14", "Trail de Cercedilla"],
+    ["2026-12-15", "San Silvestre Vallecana"],
+    ["2027-01-01", "San Silvestre Vallecana"],
+    ["2027-01-02", "Trail Minitrail do Castelo 19K"],
+    ["2027-03-07", "La tirada más larga"],
+    ["2027-04-11", "Media Maratón de Mérida"],
+    ["2027-04-12", "Maratón de Madrid"],
+    ["2027-04-26", "Maratón de Madrid"],
+  ])("el %s muestra %s", (day, name) => expect(currentMilestone(day)?.name).toBe(name));
+  it("no muestra hitos tras el día siguiente al maratón", () => {
+    expect(currentMilestone("2027-04-27")).toBeNull();
+  });
+  it("clasifica kilómetros inferiores al objetivo", () => {
+    expect(distanceStatus(7.9, 8)).toBe("below");
+  });
+  it("clasifica kilómetros superiores al objetivo", () => {
+    expect(distanceStatus(8.1, 8)).toBe("above");
+  });
+  it("mantiene neutral una distancia igual al objetivo", () => {
+    expect(distanceStatus(8, 8)).toBe("equal");
+  });
+  it("precarga 21 semanas de cuatro sesiones y sus fechas extremas", () => {
+    expect(plan).toHaveLength(84);
+    expect(plan[0]?.date).toBe("2026-11-30");
+    expect(plan[83]?.date).toBe("2027-04-25");
+    for (let w = 1; w <= 21; w++) expect(plan.filter((s) => s.week === w)).toHaveLength(4);
+  });
+  it("respeta cada distancia del plan", () => {
+    expect(
+      Array.from({ length: 21 }, (_, i) => plan.filter((s) => s.week === i + 1).map((s) => s.km)),
+    ).toEqual([
+      [8, 8, 8, 18],
+      [9, 9, 8, 20],
+      [10, 10, 9, 22],
+      [8, 8, 7, 15],
+      [10, 10, 9, 23],
+      [10, 11, 9, 25],
+      [11, 11, 9, 27],
+      [8, 9, 7, 18],
+      [11, 11, 10, 26],
+      [11, 12, 9, 28],
+      [11, 12, 10, 29],
+      [9, 9, 8, 19],
+      [12, 12, 10, 30],
+      [12, 13, 10, 32],
+      [11, 12, 10, 30],
+      [9, 9, 8, 20],
+      [11, 13, 10, 28],
+      [10, 11, 8, 22],
+      [9, 9, 7, 16],
+      [8, 8, 6, 12],
+      [7, 6, 3, 42.2],
+    ]);
+  });
+  it("respeta los geles de cada tirada y del maratón", () => {
+    expect(plan.filter((s) => s.gels > 0).map((s) => s.gels)).toEqual([
+      2, 3, 3, 2, 4, 4, 5, 3, 5, 5, 5, 3, 6, 6, 6, 3, 5, 4, 2, 1, 8,
+    ]);
+  });
+  it("mantiene pico de 32 km y activación el sábado de maratón", () => {
+    expect(plan.find((s) => s.date === "2027-03-06")?.km).toBe(32);
+    expect(plan.find((s) => s.date === "2027-04-24")?.type).toBe("Activación");
+  });
+  it("calcula semana y cuenta atrás", () => {
+    expect(currentWeek("2026-12-03")).toBe(1);
+    expect(currentWeek("2026-12-07")).toBe(2);
+    expect(currentWeek("2027-04-25")).toBe(21);
+    expect(daysToRace("2026-12-03")).toBe(143);
+    expect(daysToRace("2027-04-25")).toBe(0);
+  });
+  it.each([
+    [133, 1],
+    [134, 2],
+    [148, 2],
+    [149, 3],
+    [154, 3],
+    [155, 4],
+    [166, 4],
+    [167, 5],
+  ])("clasifica %i ppm en zona %i", (hr, z) => expect(zone(hr)).toBe(z));
+  it("cruza Garmin por fecha y convierte metros, cadencia y zonas", () => {
+    const r = matchActivities([
+      {
+        start_date_local: "2026-11-30T18:00:00",
+        type: "Run",
+        distance: 8000,
+        moving_time: 2880,
+        average_heartrate: 145,
+        average_cadence: 87.4,
+        icu_hr_zone_times: [
+          { id: "Z1", secs: 200 },
+          { id: "Z2", secs: 2680 },
+        ],
+      },
+    ]);
+    expect(r["w1-s1"]).toEqual({
+      km: 8,
+      seconds: 2880,
+      hr: 145,
+      cadence: 175,
+      zones: [200, 2680],
+      completed: true,
+      source: "Garmin",
+    });
+    expect(pace(8, 2880)).toBe("6:00");
+    expect(duration(2880)).toBe("00:48:00");
+  });
+  it("ignora ciclismo y fechas fuera del plan", () =>
+    expect(
+      matchActivities([
+        { start_date_local: "2026-11-30", type: "Ride" },
+        { start_date_local: "2026-12-01", type: "Run" },
+      ]),
+    ).toEqual({}));
+  it("agrega las carreras del mismo día sin duplicar sesiones", () => {
+    const a = { start_date_local: "2026-11-30", type: "Run", distance: 4000, moving_time: 1200 };
+    expect(matchActivities([a, a])["w1-s1"]?.km).toBe(8);
+    expect(matchActivities([a, a])["w1-s1"]?.seconds).toBe(2400);
+  });
+  it("valida el tiempo manual", () => {
+    expect(parseDuration("01:30:00")).toBe(5400);
+    expect(() => parseDuration("00:90:00")).toThrow();
+  });
+  it("extrae metadatos detallados de Intervals.icu y calcula parciales por km", () => {
+    const detail = extractActivityDetail({
+      id: "i999",
+      name: "Rodaje matinal Z2",
+      start_date_local: "2026-12-03T07:42:15",
+      type: "Run",
+      distance: 2100,
+      moving_time: 720,
+      elapsed_time: 740,
+      total_elevation_gain: 35,
+      total_elevation_loss: 30,
+      average_heartrate: 142,
+      max_heartrate: 156,
+      average_cadence: 86,
+      icu_training_load: 48,
+      icu_intensity: 78,
+      calories: 165,
+      device_name: "Forerunner 265",
+    });
+    expect(detail.startTime).toBe("07:42");
+    expect(detail.elevationGain).toBe(35);
+    expect(detail.maxHr).toBe(156);
+    expect(detail.avgCadence).toBe(172);
+    expect(detail.deviceName).toBe("Forerunner 265");
+
+    const splits = computeKmSplits([
+      { type: "time", data: [0, 175, 350, 525, 700, 740] },
+      { type: "distance", data: [0, 500, 1000, 1500, 2000, 2100] },
+      { type: "heartrate", data: [130, 138, 142, 148, 152, 154] },
+      { type: "altitude", data: [100, 105, 110, 108, 115, 115] },
+      { type: "cadence", data: [84, 85, 86, 87, 88, 88] },
+    ]);
+    expect(splits).toHaveLength(3);
+    expect(splits[0]?.label).toBe("Km 1");
+    expect(splits[0]?.hr).toBe(137);
+    expect(splits[0]?.elevationGain).toBe(10);
+    expect(splits[1]?.label).toBe("Km 2");
+    expect(splits[1]?.hr).toBe(147);
+    expect(splits[2]?.distanceM).toBe(100);
+  });
+  it("ofrece los tipos del planning (incluidos Trail, 10K y Media) y aplica cambios de tipo sin alterar el resto de sesiones", () => {
+    expect(SESSION_TYPES).toEqual([
+      "Carrera Grupo",
+      "Carrera Suave",
+      "Tirada Larga",
+      "Activación",
+      "Maratón",
+      "Trail",
+      "10K",
+      "Media",
+    ]);
+    const updated = applyTypeOverrides(plan, {
+      "w1-s1": "Trail",
+      "w1-s2": "10K",
+      "w1-s3": "Media",
+    });
+    expect(updated.find((s) => s.id === "w1-s1")?.type).toBe("Trail");
+    expect(updated.find((s) => s.id === "w1-s2")?.type).toBe("10K");
+    expect(updated.find((s) => s.id === "w1-s3")?.type).toBe("Media");
+    expect(updated.find((s) => s.id === "w1-s4")?.type).toBe(plan[3]?.type);
+    expect(sessionBreakdown(updated.find((s) => s.id === "w1-s1")!).targetPace).toContain(
+      "desnivel",
+    );
+    expect(sessionBreakdown(updated.find((s) => s.id === "w1-s2")!).targetPace).toContain("10K");
+    expect(sessionBreakdown(updated.find((s) => s.id === "w1-s3")!).targetPace).toContain("media");
+  });
+  it("detecta el tipo de carrera Garmin desde el nombre del trayecto y genera el titular", () => {
+    expect(GARMIN_RUN_TYPES).toContain("Carrera");
+    expect(GARMIN_RUN_TYPES).toContain("Trail running");
+    expect(GARMIN_RUN_TYPES).toContain("Carrera en cinta");
+    expect(detectGarminRunType("Cercedilla - Trail Running")).toBe("Trail running");
+    expect(runTypeHeadline("Trail running")).toBe("Trail");
+    expect(detectGarminRunType("Madrid - Carrera")).toBe("Carrera");
+    expect(runTypeHeadline("Carrera")).toBe("Carrera");
+    expect(detectGarminRunType("Rodaje en cinta")).toBe("Carrera en cinta");
+    expect(detectGarminRunType("Series en pista")).toBe("Carrera en pista");
+    expect(detectGarminRunType("Ultra Pirineu")).toBe("Ultra trail");
+    expect(detectGarminRunType("Zwift Virtual Run")).toBe("Carrera virtual");
+    expect(detectGarminRunType("Spartan Race")).toBe("Carrera de obstáculos");
+  });
+  it("genera desglose completo para las sesiones pendientes de distintos tipos", () => {
+    const z4 = plan.find((s) => /series/i.test(s.goal));
+    const tempo = plan.find((s) => /tempo/i.test(s.goal));
+    const prog = plan.find((s) => /\+.*5:35/i.test(s.goal));
+    const z1 = plan.find((s) => /z1/i.test(s.goal));
+    const longRun = plan.find((s) => s.date === "2027-03-06");
+    const marathon = plan.find((s) => s.type === "Maratón");
+    const activation = plan.find((s) => s.date === "2027-04-24");
+
+    expect(z4 && sessionBreakdown(z4).targetZone).toContain("Z4");
+    expect(tempo && sessionBreakdown(tempo).targetZone).toContain("Z3");
+    expect(prog && sessionBreakdown(prog).structure).toContain("progresivo");
+    expect(z1 && sessionBreakdown(z1).targetZone).toContain("Z1");
+    expect(longRun && sessionBreakdown(longRun).hydration).toContain("geles");
+    expect(longRun && sessionBreakdown(longRun).milestoneName).toBe("La tirada más larga");
+    expect(marathon && sessionBreakdown(marathon).targetPace).toContain("5:35");
+    expect(marathon && sessionBreakdown(marathon).milestoneName).toBe("Maratón de Madrid");
+    expect(activation && sessionBreakdown(activation).structure).toContain("activación");
+  });
+  it("aplica modificaciones de sesiones planificadas acotando valores válidos", () => {
+    const updated = applyPlanOverrides(plan, {
+      "w1-s1": {
+        km: 12.5,
+        goal: "  Rodaje progresivo con cambios cortos  ",
+        gels: 2,
+      },
+      "w1-s2": {
+        km: 999,
+        goal: "   ",
+        gels: 99,
+      },
+    });
+    const s1 = updated.find((s) => s.id === "w1-s1");
+    expect(s1?.km).toBe(12.5);
+    expect(s1?.goal).toBe("Rodaje progresivo con cambios cortos");
+    expect(s1?.gels).toBe(2);
+
+    const s2 = updated.find((s) => s.id === "w1-s2");
+    expect(s2?.km).toBe(300);
+    expect(s2?.gels).toBe(30);
+    expect(s2?.goal).toBe(plan[1]?.goal);
+  });
+  it("extrae puntos GPS de streams latlng (tuplas y data/data2) filtrando nulos y simplificando a <= 250 puntos", () => {
+    const fromTuples = extractRoutePoints([
+      {
+        type: "latlng",
+        data: [null, [0, 0], [40.4167754, -3.7037902], [40.4178, -3.7045], [999, -3.7]],
+      },
+    ]);
+    expect(fromTuples).toEqual([
+      { lat: 40.41678, lng: -3.70379 },
+      { lat: 40.4178, lng: -3.7045 },
+    ]);
+
+    const denseLats = Array.from(
+      { length: 600 },
+      (_, i) => 40.4 + i * 0.0001 + Math.sin(i / 8) * 0.0002,
+    );
+    const denseLngs = Array.from({ length: 600 }, (_, i) => -3.7 + i * 0.00012);
+    const simplified = extractRoutePoints({
+      latlng: { data: denseLats, data2: denseLngs },
+    });
+    expect(simplified.length).toBeGreaterThanOrEqual(2);
+    expect(simplified.length).toBeLessThanOrEqual(250);
+    expect(simplified[0]).toEqual({
+      lat: Math.round(denseLats[0]! * 100000) / 100000,
+      lng: Math.round(denseLngs[0]! * 100000) / 100000,
+    });
+    expect(simplified[simplified.length - 1]).toEqual({
+      lat: Math.round(denseLats[denseLats.length - 1]! * 100000) / 100000,
+      lng: Math.round(denseLngs[denseLngs.length - 1]! * 100000) / 100000,
+    });
+  });
+  it("conserva el recorrido GPS en caché cuando se actualiza solo el resumen de la misma actividad", () => {
+    const prev = extractActivityDetail({
+      id: "act-1",
+      start_date_local: "2026-12-03T08:00:00",
+      type: "Ride",
+      distance: 25000,
+    });
+    prev.route = [
+      { lat: 40.41, lng: -3.7 },
+      { lat: 40.42, lng: -3.71 },
+    ];
+    const incomingSummary = extractActivityDetail({
+      id: "act-1",
+      start_date_local: "2026-12-03T08:00:00",
+      type: "Ride",
+      distance: 25100,
+    });
+    const merged = mergeActivityDetails(
+      { "cross-act-1": prev },
+      { "cross-act-1": incomingSummary },
+    );
+    expect(merged["cross-act-1"]?.route).toEqual(prev.route);
+  });
+});

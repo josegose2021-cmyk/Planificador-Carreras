@@ -1,0 +1,77 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_SUB4_PROFILE, type SessionPlanOverrides } from "@/lib/training";
+import { Route } from "@/routes/index";
+
+describe("Edición de sesiones planificadas sin registrar", () => {
+  beforeEach(() => {
+    if (!("ResizeObserver" in globalThis)) {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+    localStorage.clear();
+    localStorage.setItem("sub4-profile", JSON.stringify(DEFAULT_SUB4_PROFILE));
+  });
+
+  it("permite abrir una sesión planificada sin registrar, modificar sus datos y restaurar el original", () => {
+    const Dashboard = Route.options.component;
+    if (!Dashboard) throw new Error("Missing dashboard component");
+
+    render(<Dashboard />);
+
+    const s1Button = screen.getAllByRole("button", { name: /^S1$/ })[0];
+    if (!s1Button) throw new Error("Missing S1 week button");
+    fireEvent.click(s1Button);
+    const preview = screen.getByTestId("session-plan-preview-w1-s1");
+    fireEvent.click(preview);
+
+    expect(screen.getByText("Editar sesión planificada")).toBeInTheDocument();
+
+    const kmInput = screen.getByLabelText("Km objetivo") as HTMLInputElement;
+    const gelsInput = screen.getByLabelText("Geles previstos") as HTMLInputElement;
+    const goalInput = screen.getByLabelText(
+      "Objetivo / descripción del entrenamiento",
+    ) as HTMLTextAreaElement;
+
+    fireEvent.change(kmInput, { target: { value: "12" } });
+    fireEvent.change(gelsInput, { target: { value: "2" } });
+    fireEvent.change(goalInput, { target: { value: "Series progresivas personalizadas" } });
+    fireEvent.click(screen.getByRole("button", { name: "Carrera Suave" }));
+
+    expect(screen.getByTestId("planned-session-live-preview")).toHaveTextContent("2 geles");
+
+    fireEvent.click(screen.getByRole("button", { name: /Guardar cambios/i }));
+
+    const updatedPreview = screen.getByTestId("session-plan-preview-w1-s1");
+    expect(updatedPreview).toHaveTextContent("— km");
+    expect(updatedPreview).toHaveTextContent("Objetivo 12 km");
+    expect(updatedPreview).toHaveTextContent("Series progresivas personalizadas");
+    expect(screen.getByText(/Construyendo la base · 46 km/i)).toBeInTheDocument();
+
+    const storedOverrides = JSON.parse(
+      localStorage.getItem("sub4-plan-overrides") ?? "{}",
+    ) as SessionPlanOverrides;
+    expect(storedOverrides["w1-s1"]).toEqual({
+      km: 12,
+      goal: "Series progresivas personalizadas",
+      gels: 2,
+    });
+
+    // Reabre la sesión y restaura los valores originales del plan
+    fireEvent.click(updatedPreview);
+    fireEvent.click(screen.getByRole("button", { name: /Restaurar original/i }));
+
+    const restoredPreview = screen.getByTestId("session-plan-preview-w1-s1");
+    expect(restoredPreview).toHaveTextContent("— km");
+    expect(restoredPreview).toHaveTextContent("Objetivo 8 km");
+    expect(restoredPreview).toHaveTextContent("Series Z4");
+
+    const clearedOverrides = JSON.parse(
+      localStorage.getItem("sub4-plan-overrides") ?? "{}",
+    ) as SessionPlanOverrides;
+    expect(clearedOverrides["w1-s1"]).toBeUndefined();
+  });
+});

@@ -1,0 +1,52 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { CrossTrainingSection } from "@/components/cross-training";
+import { mergeCrossTraining, type Activity } from "@/lib/training";
+
+const week1Gym: Activity = {
+  id: "w1-gym",
+  start_date_local: "2026-12-01T18:00:00",
+  type: "WeightTraining",
+  moving_time: 3600,
+};
+
+const week1Bike: Activity = {
+  id: "w1-bike",
+  start_date_local: "2026-12-05T09:00:00",
+  type: "Ride",
+  moving_time: 5400,
+  distance: 32500,
+};
+
+const week2Bike: Activity = {
+  id: "w2-bike",
+  start_date_local: "2026-12-08T09:00:00",
+  type: "Ride",
+  moving_time: 3600,
+  distance: 20000,
+};
+
+describe("Resumen semanal de CrossTrainingSection", () => {
+  it("actualiza el resumen debajo del encabezado entre semana concreta y todas las semanas", () => {
+    const extras = mergeCrossTraining([], [week1Gym, week1Bike, week2Bike]);
+
+    render(<CrossTrainingSection extras={extras} today="2026-12-03" onSave={vi.fn()} />);
+
+    const values = () =>
+      Array.from(document.querySelectorAll(".cross-summary dd")).map((el) => el.textContent);
+
+    // Semana 1 (actual según today): 1 gimnasio, 1 bici (32,5 km), 02:30:00
+    expect(values()).toEqual(["1sesión", "1sesión · 32,5 km", "02:30:00"]);
+    expect(screen.getByText("Bicicleta")).toBeInTheDocument();
+
+    // Cambiar a Todas las semanas: 1 gimnasio, 2 bicis (52,5 km), 03:30:00
+    fireEvent.click(screen.getByRole("button", { name: "Todas las semanas" }));
+    expect(values()).toEqual(["1sesión", "2sesiones · 52,5 km", "03:30:00"]);
+    expect(screen.getByText("Bicicleta acumulada")).toBeInTheDocument();
+
+    // Cambiar a Semana 2: 0 gimnasio, 1 bici (20 km), 01:00:00
+    fireEvent.click(screen.getByRole("button", { name: "S2" }));
+    expect(values()).toEqual(["0sesiones", "1sesión · 20 km", "01:00:00"]);
+    expect(screen.getByText("Bicicleta")).toBeInTheDocument();
+  });
+});

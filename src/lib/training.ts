@@ -1,0 +1,1717 @@
+export type SessionType =
+  | "Carrera Grupo"
+  | "Carrera Suave"
+  | "Tirada Larga"
+  | "Activación"
+  | "Maratón"
+  | "Trail"
+  | "10K"
+  | "Media";
+export const SESSION_TYPES: readonly SessionType[] = [
+  "Carrera Grupo",
+  "Carrera Suave",
+  "Tirada Larga",
+  "Activación",
+  "Maratón",
+  "Trail",
+  "10K",
+  "Media",
+];
+export type GarminRunType =
+  | "Carrera"
+  | "Trail running"
+  | "Carrera en cinta"
+  | "Carrera en pista"
+  | "Carrera virtual"
+  | "Ultra trail"
+  | "Carrera de obstáculos";
+export const GARMIN_RUN_TYPES: readonly GarminRunType[] = [
+  "Carrera",
+  "Trail running",
+  "Carrera en cinta",
+  "Carrera en pista",
+  "Carrera virtual",
+  "Ultra trail",
+  "Carrera de obstáculos",
+];
+export interface Session {
+  id: string;
+  date: string;
+  week: number;
+  type: SessionType;
+  km: number;
+  goal: string;
+  gels: number;
+  extra?: boolean;
+}
+export interface Result {
+  km: number;
+  seconds: number;
+  hr: number;
+  cadence: number;
+  zones: number[];
+  completed: boolean;
+  source: "manual" | "Garmin";
+}
+export type Results = Record<string, Result>;
+export type Moves = Record<string, string>;
+export type TypeOverrides = Record<string, SessionType>;
+export type GarminRunTypeOverrides = Record<string, GarminRunType>;
+export interface SessionPlanOverride {
+  km: number;
+  goal: string;
+  gels: number;
+}
+export type SessionPlanOverrides = Record<string, SessionPlanOverride>;
+export type ExperienceLevel = "beginner" | "intermediate" | "experienced";
+export type RecentRaceDistance = "10k" | "hm";
+export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export type SessionsPerWeek = 3 | 4 | 5;
+export interface RunnerProfile {
+  name: string;
+  raceName?: string;
+  raceDate: string;
+  experience: ExperienceLevel;
+  recentDistance?: RecentRaceDistance;
+  recentTime?: string;
+  targetTime: string;
+  thresholdHr: number;
+  totalWeeks: number;
+  sessionsPerWeek: SessionsPerWeek;
+  trainingDays: WeekdayIndex[];
+  isExamplePlan?: boolean;
+  createdAt?: string;
+}
+export interface MilestoneSpec {
+  date: string;
+  name: string;
+}
+export interface HrZoneInfo {
+  zone: 1 | 2 | 3 | 4 | 5;
+  code: string;
+  name: string;
+  range: string;
+  min?: number;
+  max?: number;
+  colorVar: string;
+}
+export interface TrainingPaces {
+  rmCenterSec: number;
+  rmLowSec: number;
+  rmHighSec: number;
+  rmRange: string;
+  rmCenterLabel: string;
+  z2LowSec: number;
+  z2HighSec: number;
+  z2Range: string;
+  z1LowSec: number;
+  z1HighSec: number;
+  z1Range: string;
+  z4LowSec: number;
+  z4HighSec: number;
+  z4Range: string;
+  longLowSec: number;
+  longHighSec: number;
+  longRange: string;
+}
+export interface GeneratedTrainingPlan {
+  profile: RunnerProfile;
+  plan: Session[];
+  weekLabels: Record<number, string>;
+  milestones: MilestoneSpec[];
+  startDate: string;
+  raceDate: string;
+  totalWeeks: number;
+  thresholdHr: number;
+  paces: TrainingPaces;
+  hrZones: HrZoneInfo[];
+}
+export const DEFAULT_TRAINING_DAYS: Record<SessionsPerWeek, WeekdayIndex[]> = {
+  3: [0, 2, 5],
+  4: [0, 2, 3, 5],
+  5: [0, 1, 2, 3, 5],
+};
+export const START = "2026-11-30";
+export const RACE = "2027-04-25";
+export const THRESHOLD = 166;
+export const DEFAULT_SUB4_PROFILE: RunnerProfile = {
+  name: "",
+  raceName: "Maratón Rock´n´Roll Madrid",
+  raceDate: RACE,
+  experience: "intermediate",
+  targetTime: "04:00:00",
+  thresholdHr: THRESHOLD,
+  totalWeeks: 21,
+  sessionsPerWeek: 4,
+  trainingDays: [0, 2, 3, 5],
+  isExamplePlan: true,
+};
+export const weekLabels: Record<number, string> = {
+  4: "Descarga",
+  8: "Descarga",
+  12: "Descarga",
+  14: "Pico",
+  16: "Descarga",
+  18: "Tapering 1",
+  19: "Tapering 2",
+  20: "Tapering 3",
+  21: "Semana Maratón",
+};
+type WeekInput = [number[], string[], number];
+const weeks: WeekInput[] = [
+  [[8, 8, 8, 18], ["Series Z4", "Tempo 149–154 ppm", "Z2 134–148 ppm", "18 km Z2"], 2],
+  [[9, 9, 8, 20], ["Series Z4", "Tempo", "Z2", "20 km Z2"], 3],
+  [[10, 10, 9, 22], ["Series Z4", "Tempo", "Z2", "18 km Z2 + 4 km a 5:35–5:40"], 3],
+  [[8, 8, 7, 15], ["Z2", "Z2", "Z1–Z2", "15 km suaves <138 ppm"], 2],
+  [[10, 10, 9, 23], ["Series Z4", "Tempo", "Z2", "23 km Z2"], 4],
+  [
+    [10, 11, 9, 25],
+    ["Series Z4", "5 km ritmo maratón 5:35–5:40", "Z2", "20 km Z2 + 5 km a 5:35–5:40"],
+    4,
+  ],
+  [[11, 11, 9, 27], ["Series largas Z4", "6 km ritmo maratón", "Z2", "27 km Z2 constante"], 5],
+  [[8, 9, 7, 18], ["Z2", "Z2", "Z1–Z2", "18 km suaves <140 ppm"], 3],
+  [[11, 11, 10, 26], ["Series Z4", "6 km ritmo maratón", "Z2", "20 km Z2 + 6 km a 5:35–5:40"], 5],
+  [[11, 12, 9, 28], ["Series 2000 m Z4", "7 km ritmo maratón", "Z2", "28 km Z2 constante"], 5],
+  [[11, 12, 10, 29], ["Series Z4", "8 km ritmo maratón", "Z2", "21 km Z2 + 8 km a 5:35–5:40"], 5],
+  [[9, 9, 8, 19], ["Z2", "Z2", "Z1–Z2", "19 km suaves <142 ppm"], 3],
+  [
+    [12, 12, 10, 30],
+    ["Series 2000–3000 m Z4", "8 km ritmo maratón", "Z2", "22 km Z2 + 8 km a 5:35–5:40"],
+    6,
+  ],
+  [
+    [12, 13, 10, 32],
+    ["Series Z4", "9 km ritmo maratón", "Z2", "PICO MÁXIMO · 22 km Z2 + 10 km a 5:35–5:40"],
+    6,
+  ],
+  [[11, 12, 10, 30], ["Series Z4", "8 km ritmo maratón", "Z2", "20 km Z2 + 10 km a 5:35–5:40"], 6],
+  [[9, 9, 8, 20], ["Z2", "Z2", "Z1–Z2", "20 km suaves <142 ppm"], 3],
+  [
+    [11, 13, 10, 28],
+    [
+      "Series Z4",
+      "10 km ritmo maratón",
+      "Z2",
+      "ÚLTIMA TIRADA LARGA · 18 km Z2 + 10 km a 5:35–5:40",
+    ],
+    5,
+  ],
+  [
+    [10, 11, 8, 22],
+    ["Series cortas vivas", "6 km ritmo maratón", "Z2", "16 km Z2 + 6 km a 5:35–5:40"],
+    4,
+  ],
+  [
+    [9, 9, 7, 16],
+    ["Cambios de ritmo cortos", "5 km ritmo maratón", "Z2", "12 km Z2 + 4 km a 5:35–5:40"],
+    2,
+  ],
+  [[8, 8, 6, 12], ["4 rectas", "3 km ritmo maratón", "Suaves <138 ppm", "12 km Z2 cómoda"], 1],
+  [
+    [7, 6, 3, 42.2],
+    [
+      "Suaves en grupo",
+      "Suaves + 2 km a 5:35",
+      "Trote suave + 3 progresivos",
+      "Objetivo Sub-4h · 5:35–5:40 min/km · 138–152 ppm",
+    ],
+    8,
+  ],
+];
+export const plan: Session[] = weeks.flatMap(([kms, goals, gels], i) =>
+  kms.map((km, j) => {
+    const offsets = i === 20 ? [0, 2, 5, 6] : [0, 2, 3, 5];
+    const date = new Date(`${START}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + i * 7 + (offsets[j] ?? 0));
+    const type: SessionType =
+      i === 20 && j === 3
+        ? "Maratón"
+        : i === 20 && j === 2
+          ? "Activación"
+          : j === 3
+            ? "Tirada Larga"
+            : j === 2
+              ? "Carrera Suave"
+              : "Carrera Grupo";
+    return {
+      id: `w${i + 1}-s${j + 1}`,
+      date: date.toISOString().slice(0, 10),
+      week: i + 1,
+      type,
+      km,
+      goal: goals[j] ?? "",
+      gels: j === 3 ? gels : 0,
+    };
+  }),
+);
+export function isDate(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+}
+export function weekDays(date: string) {
+  const day = new Date(`${date}T12:00:00Z`);
+  const monday = new Date(day);
+  monday.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, i) => {
+    const next = new Date(monday);
+    next.setUTCDate(monday.getUTCDate() + i);
+    return next.toISOString().slice(0, 10);
+  });
+}
+export function applyMoves(sessions: Session[], moves: Moves): Session[] {
+  const dates = new Map(sessions.map((s) => [s.id, s.date]));
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  for (const [id, target] of Object.entries(moves)) {
+    const mover = byId.get(id);
+    if (!mover || !isDate(target)) continue;
+    const from = dates.get(id);
+    if (!from || from === target) continue;
+    const occupant = sessions.find((s) => s.id !== id && dates.get(s.id) === target);
+    dates.set(id, target);
+    if (occupant) dates.set(occupant.id, from);
+  }
+  return sessions.map((s) => ({ ...s, date: dates.get(s.id) ?? s.date }));
+}
+export function applyTypeOverrides(sessions: Session[], typeOverrides: TypeOverrides): Session[] {
+  return sessions.map((s) => {
+    const override = typeOverrides[s.id];
+    return override && SESSION_TYPES.includes(override) ? { ...s, type: override } : s;
+  });
+}
+export function applyPlanOverrides(
+  sessions: Session[],
+  planOverrides: SessionPlanOverrides,
+): Session[] {
+  return sessions.map((s) => {
+    const override = planOverrides[s.id];
+    if (!override) return s;
+    const km = Number.isFinite(override.km)
+      ? Math.max(0, Math.min(300, Math.round(override.km * 100) / 100))
+      : s.km;
+    const gels = Number.isFinite(override.gels)
+      ? Math.max(0, Math.min(30, Math.round(override.gels)))
+      : s.gels;
+    const goal =
+      typeof override.goal === "string" && override.goal.trim()
+        ? override.goal.trim().slice(0, 200)
+        : s.goal;
+    return { ...s, km, goal, gels };
+  });
+}
+export function migrateResults(results: Results, sessions: Session[] = plan): Results {
+  const byDate = new Map(sessions.map((s) => [s.date, s.id]));
+  const next: Results = {};
+  for (const [key, value] of Object.entries(results)) {
+    const id = byDate.get(key) ?? key;
+    next[id] = value;
+  }
+  return next;
+}
+export function mondayOfDate(date: string): string {
+  const day = new Date(`${date}T12:00:00Z`);
+  const monday = new Date(day);
+  monday.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return monday.toISOString().slice(0, 10);
+}
+export function weekdayOfDate(date: string): WeekdayIndex {
+  const day = new Date(`${date}T12:00:00Z`);
+  return ((day.getUTCDay() + 6) % 7) as WeekdayIndex;
+}
+export function addDays(date: string, days: number): string {
+  const next = new Date(`${date}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next.toISOString().slice(0, 10);
+}
+export function computePlanStartDate(raceDate: string, totalWeeks: number): string {
+  const weeksCount = Math.max(8, Math.min(24, Math.round(totalWeeks || 21)));
+  const raceMonday = mondayOfDate(isDate(raceDate) ? raceDate : RACE);
+  return addDays(raceMonday, -(weeksCount - 1) * 7);
+}
+export function currentWeek(today: string, startDate = START, totalWeeks = 21) {
+  return Math.max(
+    1,
+    Math.min(totalWeeks, Math.floor((Date.parse(today) - Date.parse(startDate)) / 604800000) + 1),
+  );
+}
+export function daysToRace(today: string, raceDate = RACE) {
+  return Math.max(0, Math.ceil((Date.parse(raceDate) - Date.parse(today)) / 86400000));
+}
+export const milestones = [
+  { date: "2026-12-13", name: "Trail de Cercedilla" },
+  { date: "2026-12-31", name: "San Silvestre Vallecana" },
+  { date: "2027-02-20", name: "Trail Minitrail do Castelo 19K" },
+  { date: "2027-03-06", name: "La tirada más larga" },
+  { date: "2027-04-10", name: "Media Maratón de Mérida" },
+  { date: "2027-04-25", name: "Maratón de Madrid" },
+] as const;
+export function currentMilestone(
+  today: string,
+  list: readonly MilestoneSpec[] = milestones,
+): MilestoneSpec | null {
+  return (
+    list.find((m) => {
+      const end = new Date(`${m.date}T12:00:00Z`);
+      end.setUTCDate(end.getUTCDate() + 1);
+      return today <= end.toISOString().slice(0, 10);
+    }) ?? null
+  );
+}
+export function computeHrZoneBounds(thresholdHr = THRESHOLD) {
+  const lthr = Math.max(100, Math.min(230, Math.round(thresholdHr || THRESHOLD)));
+  const z2Min = Math.round(lthr * 0.81);
+  const z2Max = Math.round(lthr * 0.89);
+  const z3Min = z2Max + 1;
+  const z3Max = Math.round(lthr * 0.93);
+  const z4Min = z3Max + 1;
+  const z4Max = lthr;
+  return { lthr, z1Max: z2Min - 1, z2Min, z2Max, z3Min, z3Max, z4Min, z4Max };
+}
+export function computeHrZones(thresholdHr = THRESHOLD): HrZoneInfo[] {
+  const b = computeHrZoneBounds(thresholdHr);
+  return [
+    {
+      zone: 1,
+      code: "Z1",
+      name: "Recuperación",
+      range: `< ${b.z2Min} ppm`,
+      max: b.z1Max,
+      colorVar: "var(--zone-1)",
+    },
+    {
+      zone: 2,
+      code: "Z2",
+      name: "Base aeróbica",
+      range: `${b.z2Min}–${b.z2Max} ppm`,
+      min: b.z2Min,
+      max: b.z2Max,
+      colorVar: "var(--zone-2)",
+    },
+    {
+      zone: 3,
+      code: "Z3",
+      name: "Tempo",
+      range: `${b.z3Min}–${b.z3Max} ppm`,
+      min: b.z3Min,
+      max: b.z3Max,
+      colorVar: "var(--zone-3)",
+    },
+    {
+      zone: 4,
+      code: "Z4",
+      name: "Umbral",
+      range: `${b.z4Min}–${b.z4Max} ppm`,
+      min: b.z4Min,
+      max: b.z4Max,
+      colorVar: "var(--zone-4)",
+    },
+    {
+      zone: 5,
+      code: "Z5",
+      name: "VO₂máx",
+      range: `> ${b.z4Max} ppm`,
+      min: b.z4Max + 1,
+      colorVar: "var(--zone-5)",
+    },
+  ];
+}
+export function zone(hr: number, thresholdHr = THRESHOLD) {
+  const b = computeHrZoneBounds(thresholdHr);
+  return hr < b.z2Min ? 1 : hr <= b.z2Max ? 2 : hr <= b.z3Max ? 3 : hr <= b.z4Max ? 4 : 5;
+}
+export function duration(seconds: number) {
+  return [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), Math.floor(seconds % 60)]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+}
+export function formatShortDuration(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+export function distanceStatus(actualKm: number, targetKm: number) {
+  return actualKm < targetKm ? "below" : actualKm > targetKm ? "above" : "equal";
+}
+export function formatPaceSeconds(secPerKm: number): string {
+  if (!Number.isFinite(secPerKm) || secPerKm <= 0) return "—";
+  const rounded = Math.round(secPerKm);
+  return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, "0")}`;
+}
+export function pace(km: number, seconds: number) {
+  if (!km || !seconds) return "—";
+  const s = Math.round(seconds / km);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+export function parseDuration(value: string) {
+  const p = value.trim().split(":").map(Number);
+  if (
+    p.length !== 3 ||
+    p.some((v) => !Number.isFinite(v) || v < 0) ||
+    (p[1] ?? 0) > 59 ||
+    (p[2] ?? 0) > 59
+  )
+    throw new Error("Introduce el tiempo en formato HH:MM:SS.");
+  return (p[0] ?? 0) * 3600 + (p[1] ?? 0) * 60 + (p[2] ?? 0);
+}
+export function parseFlexibleDuration(value: string): number {
+  const trimmed = value.trim();
+  if (!trimmed) throw new Error("Introduce un tiempo válido.");
+  const parts = trimmed.split(":").map(Number);
+  if (parts.some((v) => !Number.isFinite(v) || v < 0)) {
+    throw new Error("Usa formato MM:SS o H:MM:SS.");
+  }
+  if (parts.length === 2) {
+    const [mins, secs] = parts;
+    if ((secs ?? 0) > 59 || (mins ?? 0) > 300) throw new Error("Usa formato MM:SS.");
+    const total = (mins ?? 0) * 60 + (secs ?? 0);
+    if (total <= 0) throw new Error("El tiempo debe ser mayor que cero.");
+    return total;
+  }
+  if (parts.length === 3) {
+    const total = parseDuration(trimmed);
+    if (total <= 0) throw new Error("El tiempo debe ser mayor que cero.");
+    return total;
+  }
+  throw new Error("Usa formato MM:SS (ej. 45:00) o H:MM:SS (ej. 1:42:00).");
+}
+export function predictMarathonRiegel(recentSeconds: number, recentDistanceKm: number): number {
+  if (recentSeconds <= 0 || recentDistanceKm <= 0) return 0;
+  return Math.round(recentSeconds * Math.pow(42.195 / recentDistanceKm, 1.06));
+}
+export function computeTrainingPaces(targetSeconds: number): TrainingPaces {
+  const safeTarget = Math.max(7200, Math.min(28800, Math.round(targetSeconds || 14400)));
+  const isSub4Default = safeTarget === 14400;
+  const rmHighSec = isSub4Default ? 340 : Math.round(safeTarget / 42.195);
+  const rmLowSec = Math.max(150, rmHighSec - 5);
+  const z2LowSec = isSub4Default ? 355 : rmHighSec + 15;
+  const z2HighSec = isSub4Default ? 380 : rmHighSec + 40;
+  const z1LowSec = isSub4Default ? 365 : rmHighSec + 25;
+  const z1HighSec = isSub4Default ? 395 : rmHighSec + 55;
+  const z4LowSec = Math.max(150, rmHighSec - 35);
+  const z4HighSec = Math.max(165, rmHighSec - 15);
+  const longLowSec = isSub4Default ? 350 : rmHighSec + 10;
+  const longHighSec = isSub4Default ? 375 : rmHighSec + 35;
+  return {
+    rmCenterSec: rmLowSec,
+    rmLowSec,
+    rmHighSec,
+    rmRange: `${formatPaceSeconds(rmLowSec)}–${formatPaceSeconds(rmHighSec)}`,
+    rmCenterLabel: formatPaceSeconds(rmLowSec),
+    z2LowSec,
+    z2HighSec,
+    z2Range: `${formatPaceSeconds(z2LowSec)}–${formatPaceSeconds(z2HighSec)}`,
+    z1LowSec,
+    z1HighSec,
+    z1Range: `${formatPaceSeconds(z1LowSec)}–${formatPaceSeconds(z1HighSec)}`,
+    z4LowSec,
+    z4HighSec,
+    z4Range: `${formatPaceSeconds(z4LowSec)}–${formatPaceSeconds(z4HighSec)}`,
+    longLowSec,
+    longHighSec,
+    longRange: `${formatPaceSeconds(longLowSec)}–${formatPaceSeconds(longHighSec)}`,
+  };
+}
+const DESCARGA_TEMPLATE_INDICES = new Set([3, 7, 11, 15]);
+const BUILD_TEMPLATE_INDICES = [0, 1, 2, 4, 5, 6, 8, 9, 10, 12];
+function buildTemplateWeekSequence(totalWeeks: number): number[] {
+  if (totalWeeks === 21) return Array.from({ length: 21 }, (_, i) => i);
+  const tail =
+    totalWeeks >= 14
+      ? [13, 14, 15, 16, 17, 18, 19, 20]
+      : totalWeeks >= 11
+        ? [13, 15, 16, 17, 18, 19, 20]
+        : [13, 15, 17, 18, 19, 20];
+  const prefixCount = Math.max(1, totalWeeks - tail.length);
+  const prefix: number[] = [];
+  for (let i = 0; i < prefixCount; i += 1) {
+    const isDescargaSlot = prefixCount >= 5 && i > 0 && i < prefixCount - 1 && (i + 1) % 4 === 0;
+    if (isDescargaSlot) {
+      prefix.push(i < 5 ? 3 : i < 9 ? 7 : 11);
+    } else {
+      const ratio = prefixCount === 1 ? 0 : i / Math.max(1, prefixCount - 1);
+      const sampledIdx =
+        BUILD_TEMPLATE_INDICES[
+          Math.min(
+            BUILD_TEMPLATE_INDICES.length - 1,
+            Math.round(ratio * (BUILD_TEMPLATE_INDICES.length - 1)),
+          )
+        ] ?? 0;
+      prefix.push(sampledIdx);
+    }
+  }
+  return [...prefix, ...tail].slice(0, totalWeeks);
+}
+export function normalizeTrainingDays(
+  sessionsPerWeek: SessionsPerWeek,
+  days: readonly WeekdayIndex[],
+): WeekdayIndex[] {
+  const unique = Array.from(new Set(days.filter((d): d is WeekdayIndex => d >= 0 && d <= 6))).sort(
+    (a, b) => a - b,
+  );
+  if (unique.length === sessionsPerWeek) return unique;
+  if (unique.length > sessionsPerWeek) return unique.slice(0, sessionsPerWeek);
+  const fallback = DEFAULT_TRAINING_DAYS[sessionsPerWeek];
+  const combined = [...unique];
+  for (const d of fallback) {
+    if (combined.length >= sessionsPerWeek) break;
+    if (!combined.includes(d)) combined.push(d);
+  }
+  for (
+    let d = 0 as WeekdayIndex;
+    d <= 6 && combined.length < sessionsPerWeek;
+    d = (d + 1) as WeekdayIndex
+  ) {
+    if (!combined.includes(d)) combined.push(d);
+  }
+  return combined.sort((a, b) => a - b);
+}
+function personalizeGoalText(
+  goal: string,
+  paces: TrainingPaces,
+  bounds: ReturnType<typeof computeHrZoneBounds>,
+  targetShort: string,
+): string {
+  return goal
+    .replace(/5:35–5:40/g, paces.rmRange)
+    .replace(/5:35/g, paces.rmCenterLabel)
+    .replace(/134–148 ppm/g, `${bounds.z2Min}–${bounds.z2Max} ppm`)
+    .replace(/149–154 ppm/g, `${bounds.z3Min}–${bounds.z3Max} ppm`)
+    .replace(/138–152 ppm/g, `${bounds.z2Min + 4}–${bounds.z3Max - 2} ppm`)
+    .replace(/<138 ppm/g, `<${Math.max(bounds.z1Max, bounds.z2Min + 2)} ppm`)
+    .replace(/<140 ppm/g, `<${Math.max(bounds.z1Max + 2, bounds.z2Min + 4)} ppm`)
+    .replace(/<142 ppm/g, `<${Math.max(bounds.z1Max + 4, bounds.z2Min + 6)} ppm`)
+    .replace(/Sub-4h/g, `Objetivo ${targetShort}`);
+}
+function adjustBeginnerLongGoal(goal: string, originalKm: number, cappedKm: number): string {
+  if (originalKm === cappedKm) return goal;
+  const plusMatch = /^([^0-9]*)(\d+)\s*km\s*Z2\s*\+\s*(\d+)\s*km(.*)$/i.exec(goal);
+  if (plusMatch) {
+    const prefix = plusMatch[1] ?? "";
+    const fastKm = Number(plusMatch[3] ?? 0);
+    const suffix = plusMatch[4] ?? "";
+    const adjustedFast = Math.min(fastKm, Math.max(4, Math.round(cappedKm * 0.3)));
+    const z2Km = Math.max(8, cappedKm - adjustedFast);
+    return `${prefix}${z2Km} km Z2 + ${adjustedFast} km${suffix}`;
+  }
+  return goal.replace(new RegExp(`\\b${originalKm}\\s*km\\b`, "i"), `${cappedKm} km`);
+}
+function computePreRaceWeekOffsets(
+  chosenDays: WeekdayIndex[],
+  raceDayOffset: WeekdayIndex,
+  count: number,
+): WeekdayIndex[] {
+  const beforeRace = chosenDays.filter((d) => d < raceDayOffset);
+  if (beforeRace.length >= count) {
+    const selected = beforeRace.slice(0, count);
+    if (raceDayOffset >= 1 && !selected.includes((raceDayOffset - 1) as WeekdayIndex)) {
+      selected[selected.length - 1] = (raceDayOffset - 1) as WeekdayIndex;
+    }
+    return selected.sort((a, b) => a - b);
+  }
+  const pool: WeekdayIndex[] = [];
+  for (let d = 0 as WeekdayIndex; d < raceDayOffset; d = (d + 1) as WeekdayIndex) {
+    pool.push(d);
+  }
+  for (const d of beforeRace) {
+    if (!pool.includes(d)) pool.push(d);
+  }
+  const result = new Set<WeekdayIndex>(beforeRace);
+  if (raceDayOffset >= 1) result.add((raceDayOffset - 1) as WeekdayIndex);
+  for (const d of pool) {
+    if (result.size >= count) break;
+    result.add(d);
+  }
+  while (result.size < count) {
+    for (let d = 0 as WeekdayIndex; d <= 6 && result.size < count; d = (d + 1) as WeekdayIndex) {
+      if (d !== raceDayOffset) result.add(d);
+    }
+  }
+  return Array.from(result)
+    .slice(0, count)
+    .sort((a, b) => a - b);
+}
+export function isDefaultExampleProfile(profile: RunnerProfile): boolean {
+  if (profile.isExamplePlan) return true;
+  let targetSec = 14400;
+  try {
+    targetSec = parseDuration(profile.targetTime);
+  } catch {
+    return false;
+  }
+  const days = normalizeTrainingDays(profile.sessionsPerWeek, profile.trainingDays);
+  return (
+    profile.raceDate === RACE &&
+    profile.totalWeeks === 21 &&
+    targetSec === 14400 &&
+    profile.thresholdHr === THRESHOLD &&
+    profile.experience !== "beginner" &&
+    profile.sessionsPerWeek === 4 &&
+    days.join(",") === "0,2,3,5"
+  );
+}
+export function generateTrainingPlan(rawProfile: RunnerProfile): GeneratedTrainingPlan {
+  const totalWeeks = Math.max(8, Math.min(24, Math.round(rawProfile.totalWeeks || 21)));
+  const sessionsPerWeek: SessionsPerWeek =
+    rawProfile.sessionsPerWeek === 3 || rawProfile.sessionsPerWeek === 5
+      ? rawProfile.sessionsPerWeek
+      : 4;
+  const trainingDays = normalizeTrainingDays(sessionsPerWeek, rawProfile.trainingDays);
+  const raceDate = isDate(rawProfile.raceDate) ? rawProfile.raceDate : RACE;
+  const thresholdHr = Math.max(100, Math.min(230, Math.round(rawProfile.thresholdHr || THRESHOLD)));
+  let targetSeconds = 14400;
+  try {
+    targetSeconds = parseDuration(rawProfile.targetTime);
+  } catch {
+    targetSeconds = 14400;
+  }
+  const profile: RunnerProfile = {
+    ...rawProfile,
+    name: rawProfile.name.trim() || "Corredor",
+    raceDate,
+    thresholdHr,
+    totalWeeks,
+    sessionsPerWeek,
+    trainingDays,
+  };
+  const paces = computeTrainingPaces(targetSeconds);
+  const bounds = computeHrZoneBounds(thresholdHr);
+  const hrZones = computeHrZones(thresholdHr);
+  const targetShort = formatShortDuration(targetSeconds);
+
+  if (isDefaultExampleProfile(profile)) {
+    return {
+      profile,
+      plan,
+      weekLabels,
+      milestones: [...milestones],
+      startDate: START,
+      raceDate: RACE,
+      totalWeeks: 21,
+      thresholdHr: THRESHOLD,
+      paces,
+      hrZones,
+    };
+  }
+
+  const startDate = computePlanStartDate(raceDate, totalWeeks);
+  const templateSeq = buildTemplateWeekSequence(totalWeeks);
+  const generatedLabels: Record<number, string> = {};
+  const generatedSessions: Session[] = [];
+  const raceDayOffset = weekdayOfDate(raceDate);
+  const initialPhaseCutoff = Math.max(2, Math.ceil(totalWeeks * 0.35));
+
+  templateSeq.forEach((tIdx, wIdx) => {
+    const weekNumber = wIdx + 1;
+    const isLastWeek = wIdx === totalWeeks - 1;
+    const template = weeks[tIdx] ?? weeks[0]!;
+    const [rawKms, rawGoals, baseGels] = template;
+
+    if (DESCARGA_TEMPLATE_INDICES.has(tIdx)) generatedLabels[weekNumber] = "Descarga";
+    else if (tIdx === 13) generatedLabels[weekNumber] = "Pico";
+    else if (tIdx === 17) generatedLabels[weekNumber] = "Tapering 1";
+    else if (tIdx === 18) generatedLabels[weekNumber] = "Tapering 2";
+    else if (tIdx === 19) generatedLabels[weekNumber] = "Tapering 3";
+    else if (tIdx === 20) generatedLabels[weekNumber] = "Semana Maratón";
+
+    const weekMonday = addDays(startDate, wIdx * 7);
+    const scaleKm = (km: number, isLongRun: boolean): number => {
+      if (isLastWeek && isLongRun) return 42.2;
+      let next = km;
+      if (profile.experience === "beginner") {
+        if (wIdx < initialPhaseCutoff) {
+          next = Math.max(3, Math.round(next * 0.9));
+        }
+        if (isLongRun && next > 30) {
+          next = 30;
+        }
+      }
+      return next;
+    };
+
+    const s0Km = scaleKm(rawKms[0] ?? 8, false);
+    const s1Km = scaleKm(rawKms[1] ?? 8, false);
+    const s2Km = scaleKm(rawKms[2] ?? 8, false);
+    const origLongKm = rawKms[3] ?? 18;
+    const s3Km = scaleKm(origLongKm, true);
+
+    const g0 = personalizeGoalText(rawGoals[0] ?? "Series Z4", paces, bounds, targetShort);
+    const g1 = personalizeGoalText(rawGoals[1] ?? "Tempo", paces, bounds, targetShort);
+    const g2 = personalizeGoalText(rawGoals[2] ?? "Z2", paces, bounds, targetShort);
+    const g3Raw = personalizeGoalText(rawGoals[3] ?? `${s3Km} km Z2`, paces, bounds, targetShort);
+    const g3 =
+      profile.experience === "beginner" && !isLastWeek
+        ? adjustBeginnerLongGoal(g3Raw, origLongKm, s3Km)
+        : g3Raw;
+
+    const adjustedGels =
+      !isLastWeek && profile.experience === "beginner" && s3Km < origLongKm
+        ? Math.max(1, Math.round((baseGels * s3Km) / origLongKm))
+        : baseGels;
+
+    type DraftSession = {
+      km: number;
+      goal: string;
+      type: SessionType;
+      gels: number;
+    };
+    const drafts: DraftSession[] = [];
+
+    if (sessionsPerWeek === 3) {
+      const combineQuality =
+        !isLastWeek && !DESCARGA_TEMPLATE_INDICES.has(tIdx)
+          ? wIdx % 2 === 1 && /ritmo|tempo/i.test(g1)
+            ? { km: Math.max(s0Km, s1Km), goal: g1 }
+            : {
+                km: Math.max(s0Km, s1Km),
+                goal: /ritmo/i.test(g1) ? `${g0} + ${g1}` : g0,
+              }
+          : { km: s0Km, goal: g0 };
+      drafts.push({
+        km: combineQuality.km,
+        goal: combineQuality.goal,
+        type: "Carrera Grupo",
+        gels: 0,
+      });
+      drafts.push({
+        km: s2Km,
+        goal: g2,
+        type: isLastWeek ? "Activación" : "Carrera Suave",
+        gels: 0,
+      });
+      drafts.push({
+        km: s3Km,
+        goal: g3,
+        type: isLastWeek ? "Maratón" : "Tirada Larga",
+        gels: adjustedGels,
+      });
+    } else if (sessionsPerWeek === 4) {
+      drafts.push({ km: s0Km, goal: g0, type: "Carrera Grupo", gels: 0 });
+      drafts.push({ km: s1Km, goal: g1, type: "Carrera Grupo", gels: 0 });
+      drafts.push({
+        km: s2Km,
+        goal: g2,
+        type: isLastWeek ? "Activación" : "Carrera Suave",
+        gels: 0,
+      });
+      drafts.push({
+        km: s3Km,
+        goal: g3,
+        type: isLastWeek ? "Maratón" : "Tirada Larga",
+        gels: adjustedGels,
+      });
+    } else {
+      const regenKm = isLastWeek
+        ? 4
+        : DESCARGA_TEMPLATE_INDICES.has(tIdx) || tIdx >= 17
+          ? 5
+          : profile.experience === "beginner"
+            ? 5
+            : 6;
+      const regenGoal = `Rodaje regenerativo Z1–Z2 < ${bounds.z2Min} ppm`;
+      drafts.push({ km: s0Km, goal: g0, type: "Carrera Grupo", gels: 0 });
+      drafts.push({ km: regenKm, goal: regenGoal, type: "Carrera Suave", gels: 0 });
+      drafts.push({ km: s1Km, goal: g1, type: "Carrera Grupo", gels: 0 });
+      drafts.push({
+        km: s2Km,
+        goal: g2,
+        type: isLastWeek ? "Activación" : "Carrera Suave",
+        gels: 0,
+      });
+      drafts.push({
+        km: s3Km,
+        goal: g3,
+        type: isLastWeek ? "Maratón" : "Tirada Larga",
+        gels: adjustedGels,
+      });
+    }
+
+    const weekDayOffsets: WeekdayIndex[] = isLastWeek
+      ? [
+          ...computePreRaceWeekOffsets(trainingDays, raceDayOffset, drafts.length - 1),
+          raceDayOffset,
+        ]
+      : trainingDays;
+
+    drafts.forEach((draft, j) => {
+      const offset = weekDayOffsets[j] ?? j;
+      generatedSessions.push({
+        id: `w${weekNumber}-s${j + 1}`,
+        date: isLastWeek && j === drafts.length - 1 ? raceDate : addDays(weekMonday, offset),
+        week: weekNumber,
+        type: draft.type,
+        km: draft.km,
+        goal: draft.goal,
+        gels: draft.gels,
+      });
+    });
+  });
+
+  const generatedMilestones: MilestoneSpec[] = [];
+  const addUniqueMilestone = (date: string, name: string) => {
+    if (!generatedMilestones.some((m) => m.date === date)) {
+      generatedMilestones.push({ date, name });
+    }
+  };
+  const baseEndWeek = Math.max(2, Math.round(totalWeeks * 0.3));
+  const baseLong = generatedSessions.find(
+    (s) => s.week === baseEndWeek && s.type === "Tirada Larga",
+  );
+  if (baseLong) addUniqueMilestone(baseLong.date, "Fin de fase Base");
+
+  const peakWeekEntry = Object.entries(generatedLabels).find(([, label]) => label === "Pico");
+  const peakWeekNum = peakWeekEntry ? Number(peakWeekEntry[0]) : Math.max(2, totalWeeks - 6);
+  const peakLong = generatedSessions.find(
+    (s) => s.week === peakWeekNum && s.type === "Tirada Larga",
+  );
+  if (peakLong) addUniqueMilestone(peakLong.date, "La tirada más larga");
+
+  const testWeekNum = Math.min(totalWeeks - 1, peakWeekNum + 2);
+  const testLong = generatedSessions.find(
+    (s) => s.week === testWeekNum && s.type === "Tirada Larga",
+  );
+  if (testLong && testWeekNum !== peakWeekNum) {
+    addUniqueMilestone(testLong.date, "Simulacro a Ritmo Maratón");
+  }
+
+  addUniqueMilestone(raceDate, profile.raceName?.trim() || `Maratón · Objetivo ${targetShort}`);
+  generatedMilestones.sort((a, b) => a.date.localeCompare(b.date));
+
+  return {
+    profile,
+    plan: generatedSessions,
+    weekLabels: generatedLabels,
+    milestones: generatedMilestones,
+    startDate,
+    raceDate,
+    totalWeeks,
+    thresholdHr,
+    paces,
+    hrZones,
+  };
+}
+export interface IntervalsRawInterval {
+  id?: number | string;
+  type?: string;
+  label?: string;
+  start_index?: number;
+  end_index?: number;
+  distance?: number;
+  moving_time?: number;
+  elapsed_time?: number;
+  average_heartrate?: number;
+  max_heartrate?: number;
+  average_cadence?: number;
+  total_elevation_gain?: number;
+  total_elevation_loss?: number;
+  average_speed?: number;
+  zone?: number;
+}
+export interface Activity {
+  id?: string;
+  name?: string;
+  description?: string;
+  start_date_local: string;
+  type?: string;
+  distance?: number;
+  moving_time?: number;
+  elapsed_time?: number;
+  total_elevation_gain?: number;
+  total_elevation_loss?: number;
+  calories?: number;
+  average_heartrate?: number;
+  max_heartrate?: number;
+  average_cadence?: number;
+  max_cadence?: number;
+  average_speed?: number;
+  max_speed?: number;
+  icu_training_load?: number;
+  icu_intensity?: number;
+  trimp?: number;
+  device_name?: string;
+  source?: string;
+  icu_hr_zone_times?: Array<number | { id?: string; secs: number }>;
+  icu_intervals?: IntervalsRawInterval[];
+}
+export interface ActivitySplit {
+  label: string;
+  distanceM: number;
+  seconds: number;
+  pace: string;
+  hr: number;
+  maxHr: number;
+  cadence: number;
+  elevationGain: number;
+  elevationLoss: number;
+  type: string;
+}
+export interface RoutePoint {
+  lat: number;
+  lng: number;
+}
+export interface ActivityDetail {
+  activityId: string;
+  name: string;
+  startTime: string;
+  startDateLocal: string;
+  elapsedSeconds: number;
+  movingSeconds: number;
+  distanceKm: number;
+  elevationGain: number;
+  elevationLoss: number;
+  avgHr: number;
+  maxHr: number;
+  avgCadence: number;
+  maxCadence: number;
+  calories: number;
+  trainingLoad: number;
+  intensity: number;
+  trimp: number;
+  deviceName: string;
+  description: string;
+  zones: number[];
+  splits: ActivitySplit[];
+  intervals: ActivitySplit[];
+  route?: RoutePoint[];
+}
+export type ActivityDetails = Record<string, ActivityDetail>;
+export function matchActivities(activities: Activity[], sessions: Session[] = plan): Results {
+  const matched: Results = {};
+  for (const a of activities) {
+    const date = a.start_date_local.slice(0, 10);
+    const session = sessions.find((s) => s.date === date);
+    if (!session || (a.type && !["Run", "VirtualRun", "TrailRun"].includes(a.type))) continue;
+    const next: Result = {
+      km: (a.distance ?? 0) / 1000,
+      seconds: a.moving_time ?? 0,
+      hr: a.average_heartrate ?? 0,
+      cadence: Math.round((a.average_cadence ?? 0) * 2),
+      zones: (a.icu_hr_zone_times ?? []).map((z) => (typeof z === "number" ? z : z.secs)),
+      completed: true,
+      source: "Garmin",
+    };
+    const old = matched[session.id];
+    if (old) {
+      const seconds = old.seconds + next.seconds;
+      next.hr = seconds ? Math.round((old.hr * old.seconds + next.hr * next.seconds) / seconds) : 0;
+      next.cadence = seconds
+        ? Math.round((old.cadence * old.seconds + next.cadence * next.seconds) / seconds)
+        : 0;
+      next.km += old.km;
+      next.seconds = seconds;
+      next.zones = Array.from({ length: 5 }, (_, i) => (old.zones[i] ?? 0) + (next.zones[i] ?? 0));
+    }
+    matched[session.id] = next;
+  }
+  return matched;
+}
+
+export type ActivityAssignments = Record<string, string>;
+export interface ActivityInbox {
+  extras: Session[];
+  assignments: ActivityAssignments;
+  pending: Activity[];
+}
+export function activityKey(activity: Activity) {
+  return activity.id ?? `${activity.start_date_local}:${activity.type ?? "Run"}`;
+}
+export type CrossCategory = "gym" | "bike" | "other";
+export interface CrossTraining {
+  id: string;
+  date: string;
+  category: CrossCategory;
+  type: string;
+  seconds: number;
+  km: number;
+  hr: number;
+  calories: number;
+  source: "manual" | "Garmin";
+}
+export function crossCategory(type: string | undefined): CrossCategory | null {
+  if (!type || ["Run", "VirtualRun", "TrailRun"].includes(type)) return null;
+  if (/ride|cycling|bik(e|ing)/i.test(type)) return "bike";
+  if (/weight|workout|strength|gym|crossfit|functional|circuit/i.test(type)) return "gym";
+  return "other";
+}
+export function mergeCrossTraining(old: CrossTraining[], activities: Activity[]): CrossTraining[] {
+  const next = new Map(old.map((extra) => [extra.id, extra]));
+  for (const activity of activities) {
+    const category = crossCategory(activity.type);
+    const date = activity.start_date_local.slice(0, 10);
+    if (!category || !isDate(date)) continue;
+    const id = `cross-${activityKey(activity)}`;
+    if (next.get(id)?.source === "manual") continue;
+    next.set(id, {
+      id,
+      date,
+      category,
+      type: activity.type ?? "Otro",
+      seconds: activity.moving_time ?? activity.elapsed_time ?? 0,
+      km: category === "bike" ? (activity.distance ?? 0) / 1000 : 0,
+      hr: activity.average_heartrate ?? 0,
+      calories: activity.calories ?? 0,
+      source: "Garmin",
+    });
+  }
+  return sortCrossTraining([...next.values()]);
+}
+export function sortCrossTraining(extras: CrossTraining[], category?: CrossCategory) {
+  return extras
+    .filter((extra) => !category || extra.category === category)
+    .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+}
+export function crossTrainingForWeek(
+  extras: CrossTraining[],
+  week: number | "all",
+  sessions: Session[] = plan,
+) {
+  if (week === "all") return extras;
+  const session = sessions.find((s) => s.week === week);
+  if (!session) return [];
+  const days = weekDays(session.date);
+  return extras.filter((extra) => days.includes(extra.date));
+}
+export function crossSummary(extras: CrossTraining[]) {
+  return extras.reduce(
+    (total, extra) => ({
+      gym: total.gym + Number(extra.category === "gym"),
+      bike: total.bike + Number(extra.category === "bike"),
+      bikeKm: total.bikeKm + (extra.category === "bike" ? extra.km : 0),
+      seconds: total.seconds + extra.seconds,
+    }),
+    { gym: 0, bike: 0, bikeKm: 0, seconds: 0 },
+  );
+}
+export function reconcileActivities(
+  activities: Activity[],
+  sessions: Session[],
+  assignments: ActivityAssignments,
+  startDate = START,
+  raceDate = RACE,
+) {
+  const next = { ...assignments };
+  const pending: Activity[] = [];
+  const grouped = new Map<string, Activity[]>();
+  const seen = new Set<string>();
+  for (const activity of activities) {
+    const key = activityKey(activity);
+    const date = activity.start_date_local.slice(0, 10);
+    if (
+      seen.has(key) ||
+      !isDate(date) ||
+      date < startDate ||
+      date > raceDate ||
+      (activity.type && !["Run", "VirtualRun", "TrailRun"].includes(activity.type))
+    )
+      continue;
+    seen.add(key);
+    const assigned = next[key];
+    if (assigned === "") continue;
+    const session = assigned
+      ? sessions.find((s) => s.id === assigned)
+      : sessions.find((s) => !s.extra && s.date === date);
+    if (!session) {
+      pending.push(activity);
+      continue;
+    }
+    next[key] = session.id;
+    const group = grouped.get(session.id) ?? [];
+    group.push({ ...activity, start_date_local: session.date });
+    grouped.set(session.id, group);
+  }
+  const matched: Results = {};
+  for (const session of sessions) {
+    const group = grouped.get(session.id);
+    if (group) Object.assign(matched, matchActivities(group, [session]));
+  }
+  return { matched, pending, assignments: next };
+}
+export function extraSession(activity: Activity, startDate = START, totalWeeks = 21): Session {
+  const date = activity.start_date_local.slice(0, 10);
+  return {
+    id: `extra-${activityKey(activity)}`,
+    date,
+    week: currentWeek(date, startDate, totalWeeks),
+    type: "Carrera Suave",
+    km: 0,
+    goal: activity.name?.trim().slice(0, 120) || "Carrera adicional",
+    gels: 0,
+    extra: true,
+  };
+}
+export function replacementCandidates(activity: Activity, sessions: Session[]) {
+  const days = weekDays(activity.start_date_local.slice(0, 10));
+  return sessions.filter((s) => !s.extra && days.includes(s.date));
+}
+export function acceptActivity(
+  inbox: ActivityInbox,
+  activity: Activity,
+  target: Session | null,
+  startDate = START,
+  totalWeeks = 21,
+) {
+  const session = target ?? extraSession(activity, startDate, totalWeeks);
+  const assignments = { ...inbox.assignments };
+  if (target) {
+    for (const [key, id] of Object.entries(assignments)) {
+      if (id === target.id) assignments[key] = "";
+    }
+  }
+  assignments[activityKey(activity)] = session.id;
+  return {
+    session,
+    results: matchActivities([{ ...activity, start_date_local: session.date }], [session]),
+    inbox: {
+      extras: target ? inbox.extras : [...inbox.extras, session],
+      assignments,
+      pending: inbox.pending.filter((a) => activityKey(a) !== activityKey(activity)),
+    },
+  };
+}
+export function mergeSynced(old: Results, synced: Results): Results {
+  const next = { ...old };
+  for (const [id, r] of Object.entries(synced))
+    if (old[id]?.source !== "manual" || !old[id]?.completed) next[id] = r;
+  return next;
+}
+export function isRunningType(type: string | undefined): boolean {
+  return !type || ["Run", "VirtualRun", "TrailRun"].includes(type);
+}
+export function formatStartTime(startDateLocal: string): string {
+  const match = /T(\d{2}:\d{2})/.exec(startDateLocal);
+  return match?.[1] ?? "";
+}
+export function normalizeCadence(raw: number | undefined, isRun: boolean): number {
+  if (!raw || !Number.isFinite(raw)) return 0;
+  return Math.round(isRun && raw < 120 ? raw * 2 : raw);
+}
+export function extractIntervals(
+  rawIntervals: IntervalsRawInterval[] | undefined,
+  isRun = true,
+): ActivitySplit[] {
+  if (!Array.isArray(rawIntervals) || rawIntervals.length === 0) return [];
+  return rawIntervals.slice(0, 100).map((item, idx) => {
+    const distanceM = Math.round(item.distance ?? 0);
+    const seconds = Math.round(item.moving_time ?? item.elapsed_time ?? 0);
+    const km = distanceM / 1000;
+    const avgHr = Math.round(item.average_heartrate ?? 0);
+    const maxHr = Math.round(item.max_heartrate ?? 0);
+    const label =
+      item.label?.trim() || (item.type === "RECOVERY" ? `Recup ${idx + 1}` : `Int ${idx + 1}`);
+    return {
+      label: label.slice(0, 48),
+      distanceM,
+      seconds,
+      pace: pace(km, seconds),
+      hr: avgHr,
+      maxHr,
+      cadence: normalizeCadence(item.average_cadence, isRun),
+      elevationGain: Math.round(item.total_elevation_gain ?? 0),
+      elevationLoss: Math.round(item.total_elevation_loss ?? 0),
+      type: (item.type ?? "WORK").slice(0, 24),
+    };
+  });
+}
+export function extractActivityDetail(
+  activity: Activity,
+  existing?: ActivityDetail,
+): ActivityDetail {
+  const isRun = isRunningType(activity.type);
+  const activityId = activity.id ? String(activity.id) : (existing?.activityId ?? "");
+  const sameActivity = Boolean(existing && activityId && existing.activityId === activityId);
+  const zones = (activity.icu_hr_zone_times ?? [])
+    .slice(0, 5)
+    .map((z) => (typeof z === "number" ? z : z.secs));
+  const rawIntervals = extractIntervals(activity.icu_intervals, isRun);
+  return {
+    activityId,
+    name: (activity.name ?? existing?.name ?? "").slice(0, 160),
+    startTime: formatStartTime(activity.start_date_local) || existing?.startTime || "",
+    startDateLocal: activity.start_date_local || existing?.startDateLocal || "",
+    elapsedSeconds: Math.round(
+      activity.elapsed_time ?? activity.moving_time ?? existing?.elapsedSeconds ?? 0,
+    ),
+    movingSeconds: Math.round(
+      activity.moving_time ?? activity.elapsed_time ?? existing?.movingSeconds ?? 0,
+    ),
+    distanceKm: Number(((activity.distance ?? 0) / 1000).toFixed(2)) || existing?.distanceKm || 0,
+    elevationGain: Math.round(activity.total_elevation_gain ?? existing?.elevationGain ?? 0),
+    elevationLoss: Math.round(activity.total_elevation_loss ?? existing?.elevationLoss ?? 0),
+    avgHr: Math.round(activity.average_heartrate ?? existing?.avgHr ?? 0),
+    maxHr: Math.round(activity.max_heartrate ?? existing?.maxHr ?? 0),
+    avgCadence: normalizeCadence(activity.average_cadence, isRun) || existing?.avgCadence || 0,
+    maxCadence: normalizeCadence(activity.max_cadence, isRun) || existing?.maxCadence || 0,
+    calories: Math.round(activity.calories ?? existing?.calories ?? 0),
+    trainingLoad: Math.round(activity.icu_training_load ?? existing?.trainingLoad ?? 0),
+    intensity: Math.round(activity.icu_intensity ?? existing?.intensity ?? 0),
+    trimp: Math.round(activity.trimp ?? existing?.trimp ?? 0),
+    deviceName: (activity.device_name ?? activity.source ?? existing?.deviceName ?? "").slice(
+      0,
+      100,
+    ),
+    description: (activity.description ?? existing?.description ?? "").slice(0, 1000),
+    zones: zones.length > 0 ? zones : (existing?.zones ?? []),
+    splits: sameActivity && existing?.splits.length ? existing.splits : [],
+    intervals:
+      rawIntervals.length > 0
+        ? rawIntervals
+        : sameActivity && existing?.intervals.length
+          ? existing.intervals
+          : [],
+    ...(sameActivity && Array.isArray(existing?.route) ? { route: existing.route } : {}),
+  };
+}
+type StreamRecord = Record<string, Array<number | null>>;
+function normalizeStreams(payload: unknown): StreamRecord {
+  const out: StreamRecord = {};
+  if (Array.isArray(payload)) {
+    for (const entry of payload) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        "type" in entry &&
+        "data" in entry &&
+        typeof entry.type === "string" &&
+        Array.isArray(entry.data)
+      ) {
+        out[entry.type] = entry.data as Array<number | null>;
+      }
+    }
+  } else if (payload && typeof payload === "object") {
+    for (const [k, v] of Object.entries(payload)) {
+      if (Array.isArray(v)) out[k] = v as Array<number | null>;
+    }
+  }
+  return out;
+}
+export function computeKmSplits(streamsPayload: unknown, isRun = true): ActivitySplit[] {
+  const streams = normalizeStreams(streamsPayload);
+  const dist = streams["distance"];
+  const time = streams["time"];
+  if (!dist || !time || dist.length < 2 || time.length < 2) return [];
+  const hrArr = streams["heartrate"];
+  const altArr = streams["altitude"] ?? streams["fixed_altitude"];
+  const cadArr = streams["cadence"];
+
+  const len = Math.min(dist.length, time.length);
+  const splits: ActivitySplit[] = [];
+  let bucketStartIdx = 0;
+  let bucketStartDist = dist[0] ?? 0;
+  let nextTargetDist = bucketStartDist + 1000;
+
+  const finalizeBucket = (startIdx: number, endIdx: number, label: string) => {
+    const startD = dist[startIdx] ?? 0;
+    const endD = dist[endIdx] ?? startD;
+    const startT = time[startIdx] ?? 0;
+    const endT = time[endIdx] ?? startT;
+    const distanceM = Math.max(0, Math.round(endD - startD));
+    if (distanceM < 50) return;
+
+    let movingSeconds = 0;
+    let hrSum = 0;
+    let hrCount = 0;
+    let maxHr = 0;
+    let cadSum = 0;
+    let cadCount = 0;
+    let gain = 0;
+    let loss = 0;
+    let lastAlt: number | null = altArr?.[startIdx] ?? null;
+
+    for (let i = startIdx; i <= endIdx; i += 1) {
+      if (i > startIdx) {
+        const dt = (time[i] ?? 0) - (time[i - 1] ?? 0);
+        const dd = (dist[i] ?? 0) - (dist[i - 1] ?? 0);
+        if (dt > 0 && dt <= 15 && dd > 0.1) {
+          movingSeconds += dt;
+        }
+      }
+      const hrVal = hrArr?.[i];
+      if (typeof hrVal === "number" && hrVal > 30) {
+        hrSum += hrVal;
+        hrCount += 1;
+        if (hrVal > maxHr) maxHr = hrVal;
+      }
+      const cadVal = cadArr?.[i];
+      if (typeof cadVal === "number" && cadVal > 10) {
+        cadSum += cadVal;
+        cadCount += 1;
+      }
+      const altVal = altArr?.[i];
+      if (typeof altVal === "number" && Number.isFinite(altVal)) {
+        if (lastAlt !== null) {
+          const diff = altVal - lastAlt;
+          if (diff >= 0.4) {
+            gain += diff;
+            lastAlt = altVal;
+          } else if (diff <= -0.4) {
+            loss += -diff;
+            lastAlt = altVal;
+          }
+        } else {
+          lastAlt = altVal;
+        }
+      }
+    }
+
+    const rawSeconds = Math.max(0, Math.round(endT - startT));
+    const seconds = movingSeconds > 0 ? Math.round(movingSeconds) : rawSeconds;
+    const avgCadRaw = cadCount ? cadSum / cadCount : 0;
+
+    splits.push({
+      label,
+      distanceM,
+      seconds,
+      pace: pace(distanceM / 1000, seconds),
+      hr: hrCount ? Math.round(hrSum / hrCount) : 0,
+      maxHr: Math.round(maxHr),
+      cadence: normalizeCadence(avgCadRaw, isRun),
+      elevationGain: Math.round(gain),
+      elevationLoss: Math.round(loss),
+      type: "KM",
+    });
+  };
+
+  for (let i = 1; i < len; i += 1) {
+    const d = dist[i];
+    if (typeof d !== "number") continue;
+    while (d >= nextTargetDist && splits.length < 99) {
+      finalizeBucket(bucketStartIdx, i, `Km ${splits.length + 1}`);
+      bucketStartIdx = i;
+      bucketStartDist = d;
+      nextTargetDist = bucketStartDist + 1000;
+    }
+  }
+  if (bucketStartIdx < len - 1 && splits.length < 100) {
+    finalizeBucket(bucketStartIdx, len - 1, `Km ${splits.length + 1}`);
+  }
+  return splits;
+}
+function roundCoord(value: number): number {
+  return Math.round(value * 100000) / 100000;
+}
+function toValidRoutePoint(latRaw: unknown, lngRaw: unknown): RoutePoint | null {
+  if (typeof latRaw !== "number" || typeof lngRaw !== "number") return null;
+  if (!Number.isFinite(latRaw) || !Number.isFinite(lngRaw)) return null;
+  if (latRaw < -90 || latRaw > 90 || lngRaw < -180 || lngRaw > 180) return null;
+  if (Math.abs(latRaw) < 0.0001 && Math.abs(lngRaw) < 0.0001) return null;
+  return {
+    lat: roundCoord(latRaw),
+    lng: roundCoord(lngRaw),
+  };
+}
+function parseLatLngEntry(raw: unknown): RoutePoint | null {
+  if (Array.isArray(raw) && raw.length >= 2) {
+    return toValidRoutePoint(raw[0], raw[1]);
+  }
+  if (raw && typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    return toValidRoutePoint(
+      obj["lat"] ?? obj["latitude"],
+      obj["lng"] ?? obj["lon"] ?? obj["longitude"],
+    );
+  }
+  return null;
+}
+function perpendicularDistance(p: RoutePoint, start: RoutePoint, end: RoutePoint): number {
+  const dx = end.lng - start.lng;
+  const dy = end.lat - start.lat;
+  if (dx === 0 && dy === 0) {
+    return Math.hypot(p.lng - start.lng, p.lat - start.lat);
+  }
+  const t = ((p.lng - start.lng) * dx + (p.lat - start.lat) * dy) / (dx * dx + dy * dy);
+  const clampedT = Math.max(0, Math.min(1, t));
+  return Math.hypot(p.lng - (start.lng + clampedT * dx), p.lat - (start.lat + clampedT * dy));
+}
+function simplifyDouglasPeucker(points: RoutePoint[], tolerance: number): RoutePoint[] {
+  if (points.length <= 2) return points;
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const stack: Array<[number, number]> = [[0, points.length - 1]];
+  while (stack.length > 0) {
+    const pair = stack.pop();
+    if (!pair) continue;
+    const [startIdx, endIdx] = pair;
+    if (endIdx - startIdx <= 1) continue;
+    let maxDist = 0;
+    let maxIdx = -1;
+    const startPt = points[startIdx]!;
+    const endPt = points[endIdx]!;
+    for (let i = startIdx + 1; i < endIdx; i += 1) {
+      const dist = perpendicularDistance(points[i]!, startPt, endPt);
+      if (dist > maxDist) {
+        maxDist = dist;
+        maxIdx = i;
+      }
+    }
+    if (maxIdx !== -1 && maxDist > tolerance) {
+      keep[maxIdx] = 1;
+      stack.push([startIdx, maxIdx], [maxIdx, endIdx]);
+    }
+  }
+  const out: RoutePoint[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    if (keep[i]) out.push(points[i]!);
+  }
+  return out;
+}
+export function extractRoutePoints(streamsPayload: unknown, maxPoints = 250): RoutePoint[] {
+  const cap = Math.max(2, Math.min(250, Math.floor(maxPoints)));
+  const rawPoints: RoutePoint[] = [];
+
+  const pushPaired = (lats: unknown[], lngs: unknown[]) => {
+    const len = Math.min(lats.length, lngs.length);
+    for (let i = 0; i < len; i += 1) {
+      const pt = toValidRoutePoint(lats[i], lngs[i]);
+      if (pt) rawPoints.push(pt);
+    }
+  };
+
+  const pushArray = (items: unknown[]) => {
+    for (const item of items) {
+      const pt = parseLatLngEntry(item);
+      if (pt) rawPoints.push(pt);
+    }
+  };
+
+  if (Array.isArray(streamsPayload)) {
+    const latlngStream = streamsPayload.find((entry): entry is Record<string, unknown> =>
+      Boolean(entry && typeof entry === "object" && "type" in entry && entry.type === "latlng"),
+    );
+    if (latlngStream) {
+      if (Array.isArray(latlngStream["data"]) && Array.isArray(latlngStream["data2"])) {
+        pushPaired(latlngStream["data"], latlngStream["data2"]);
+      } else if (Array.isArray(latlngStream["data"])) {
+        pushArray(latlngStream["data"]);
+      }
+    } else {
+      const latStream = streamsPayload.find((entry): entry is Record<string, unknown> =>
+        Boolean(entry && typeof entry === "object" && "type" in entry && entry.type === "lat"),
+      );
+      const lngStream = streamsPayload.find((entry): entry is Record<string, unknown> =>
+        Boolean(
+          entry &&
+          typeof entry === "object" &&
+          "type" in entry &&
+          (entry.type === "lng" || entry.type === "lon"),
+        ),
+      );
+      if (
+        latStream &&
+        lngStream &&
+        Array.isArray(latStream["data"]) &&
+        Array.isArray(lngStream["data"])
+      ) {
+        pushPaired(latStream["data"], lngStream["data"]);
+      }
+    }
+  } else if (streamsPayload && typeof streamsPayload === "object") {
+    const obj = streamsPayload as Record<string, unknown>;
+    const latlng = obj["latlng"];
+    if (Array.isArray(latlng)) {
+      pushArray(latlng);
+    } else if (latlng && typeof latlng === "object") {
+      const nested = latlng as Record<string, unknown>;
+      if (Array.isArray(nested["data"]) && Array.isArray(nested["data2"])) {
+        pushPaired(nested["data"], nested["data2"]);
+      } else if (Array.isArray(nested["data"])) {
+        pushArray(nested["data"]);
+      }
+    } else if (Array.isArray(obj["lat"]) && Array.isArray(obj["lng"] ?? obj["lon"])) {
+      pushPaired(obj["lat"], (obj["lng"] ?? obj["lon"]) as unknown[]);
+    }
+  }
+
+  if (rawPoints.length < 2) return [];
+  const deduped: RoutePoint[] = [];
+  for (const pt of rawPoints) {
+    const prev = deduped[deduped.length - 1];
+    if (!prev || prev.lat !== pt.lat || prev.lng !== pt.lng) {
+      deduped.push(pt);
+    }
+  }
+  if (deduped.length < 2) return [];
+  if (deduped.length <= cap) return deduped;
+
+  let simplified = deduped;
+  let tolerance = 0.00004;
+  for (let attempt = 0; attempt < 10 && simplified.length > cap; attempt += 1) {
+    simplified = simplifyDouglasPeucker(deduped, tolerance);
+    tolerance *= 2;
+  }
+  if (simplified.length <= cap)
+    return simplified.length >= 2 ? simplified : [deduped[0]!, deduped[deduped.length - 1]!];
+
+  const sampled: RoutePoint[] = [];
+  const lastIdx = simplified.length - 1;
+  for (let i = 0; i < cap; i += 1) {
+    const idx = i === cap - 1 ? lastIdx : Math.round((i * lastIdx) / (cap - 1));
+    sampled.push(simplified[idx]!);
+  }
+  return sampled;
+}
+export function mergeActivityDetails(old: ActivityDetails, next: ActivityDetails): ActivityDetails {
+  const merged: ActivityDetails = { ...old };
+  for (const [key, detail] of Object.entries(next)) {
+    const prev = old[key];
+    const sameActivity = Boolean(prev && prev.activityId && prev.activityId === detail.activityId);
+    const nextRoute = Array.isArray(detail.route)
+      ? detail.route.length > 0
+        ? detail.route
+        : sameActivity && Array.isArray(prev?.route) && prev.route.length > 0
+          ? prev.route
+          : []
+      : sameActivity && Array.isArray(prev?.route)
+        ? prev.route
+        : undefined;
+    merged[key] = {
+      ...detail,
+      splits: detail.splits.length > 0 ? detail.splits : sameActivity ? (prev?.splits ?? []) : [],
+      intervals:
+        detail.intervals.length > 0
+          ? detail.intervals
+          : sameActivity
+            ? (prev?.intervals ?? [])
+            : [],
+      ...(nextRoute !== undefined ? { route: nextRoute } : {}),
+    };
+  }
+  return merged;
+}
+export function detectGarminRunType(name?: string, activityType?: string): GarminRunType {
+  const text = `${name ?? ""} ${activityType ?? ""}`;
+  if (/ultra/i.test(text)) return "Ultra trail";
+  if (activityType === "TrailRun" || /trail|monta[ñn]a|sendero|sierra/i.test(text)) {
+    return "Trail running";
+  }
+  if (/cinta|treadmill/i.test(text)) return "Carrera en cinta";
+  if (/pista|track/i.test(text)) return "Carrera en pista";
+  if (activityType === "VirtualRun" || /virtual|zwift/i.test(text)) return "Carrera virtual";
+  if (/obst[aá]culos|ocr|spartan/i.test(text)) return "Carrera de obstáculos";
+  return "Carrera";
+}
+export function runTypeHeadline(garminType: GarminRunType): string {
+  return garminType === "Trail running" ? "Trail" : garminType;
+}
+export interface SessionBreakdown {
+  phase: string;
+  targetZone: string;
+  targetPace: string;
+  estimatedTime: string;
+  structure: string;
+  hydration: string;
+  milestoneName: string | null;
+}
+function formatDurationRange(km: number, minSecPerKm: number, maxSecPerKm: number): string {
+  if (!km) return "Según sensaciones";
+  const minMins = Math.round((km * minSecPerKm) / 60);
+  const maxMins = Math.round((km * maxSecPerKm) / 60);
+  const fmt = (m: number) =>
+    m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m} min`;
+  return minMins === maxMins ? `~${fmt(minMins)}` : `~${fmt(minMins)}–${fmt(maxMins)}`;
+}
+export function sessionBreakdown(
+  session: Session,
+  options?: {
+    totalWeeks?: number;
+    weekLabels?: Record<number, string>;
+    thresholdHr?: number;
+    targetSeconds?: number;
+    milestones?: readonly MilestoneSpec[];
+  },
+): SessionBreakdown {
+  const totalWeeks = options?.totalWeeks ?? 21;
+  const labelsMap = options?.weekLabels ?? weekLabels;
+  const thresholdHr = options?.thresholdHr ?? THRESHOLD;
+  const targetSeconds = options?.targetSeconds ?? 14400;
+  const milestonesList = options?.milestones ?? milestones;
+
+  const bounds = computeHrZoneBounds(thresholdHr);
+  const paces = computeTrainingPaces(targetSeconds);
+  const targetShort = formatShortDuration(targetSeconds);
+
+  const label = labelsMap[session.week];
+  const phase = label
+    ? `Semana ${session.week} de ${totalWeeks} · ${label}`
+    : `Semana ${session.week} de ${totalWeeks}`;
+  const g = session.goal;
+  const gLower = g.toLowerCase();
+
+  let targetZone = `Z2 · ${bounds.z2Min}–${bounds.z2Max} ppm`;
+  let targetPace = `${paces.z2Range} min/km`;
+  let estimatedTime = formatDurationRange(session.km, paces.z2LowSec, paces.z2HighSec);
+  let structure = `Rodaje continuo de ${session.km} km manteniendo el pulso controlado en Zona 2 para consolidar base aeróbica.`;
+
+  if (session.type === "Maratón") {
+    targetZone = `Z2–Z3 · ${bounds.z2Min + 4}–${bounds.z3Max - 2} ppm`;
+    targetPace = `${paces.rmRange} min/km (${targetSeconds === 14400 ? "Sub-4h" : targetShort})`;
+    estimatedTime = formatDurationRange(session.km, paces.rmLowSec, paces.rmHighSec + 1);
+    structure = `Día de carrera: salida conservadora a ${formatPaceSeconds(paces.rmHighSec)} min/km los primeros kilómetros, ritmo crucero constante a ${paces.rmRange} min/km hasta el km 32 y gestión mental y de energía hasta meta.`;
+  } else if (session.type === "Trail") {
+    targetZone = `Z2–Z3 · ${bounds.z2Min}–${bounds.z3Max} ppm`;
+    targetPace = "Por esfuerzo y desnivel";
+    estimatedTime = formatDurationRange(session.km, paces.longLowSec, paces.longHighSec + 45);
+    structure = `${g}: salida de trail de ${session.km} km gestionando el esfuerzo en subidas y cuidando la técnica en bajadas sin cebarte en los primeros kilómetros.`;
+  } else if (session.type === "10K") {
+    targetZone = `Z4 · ${bounds.z4Min}–${bounds.z4Max} ppm`;
+    targetPace = `${paces.z4Range} min/km (ritmo 10K)`;
+    estimatedTime = formatDurationRange(session.km, paces.z4LowSec, paces.z4HighSec);
+    structure = `${g}: esfuerzo vivo de ${session.km} km con calentamiento progresivo previo y control del pulso en Zona 4 de principio a fin.`;
+  } else if (session.type === "Media") {
+    targetZone = `Z3 · ${bounds.z3Min}–${bounds.z3Max} ppm`;
+    targetPace = `${paces.z3Range} min/km (ritmo media)`;
+    estimatedTime = formatDurationRange(session.km, paces.rmLowSec - 15, paces.rmHighSec);
+    structure = `${g}: carrera de media distancia (${session.km} km) a ritmo sostenido en Zona 3, entrando progresivamente en ritmo objetivo desde el km 3.`;
+  } else if (/series|cambios de ritmo/i.test(gLower)) {
+    targetZone = `Z4 · ${bounds.z4Min}–${bounds.z4Max} ppm (umbral)`;
+    targetPace = `${paces.z4Range} min/km en intervalos (Z4)`;
+    estimatedTime = formatDurationRange(session.km, paces.z4LowSec + 5, paces.rmHighSec + 5);
+    structure = `${g}: 15 min de calentamiento suave en Z1–Z2, bloque principal en Zona 4 con recuperaciones al trote y 10 min de vuelta a la calma hasta completar ${session.km} km.`;
+  } else if (/tempo|ritmo marat[oó]n/i.test(gLower) && !/\+/.test(gLower)) {
+    targetZone = `Z3 · ${bounds.z3Min}–${bounds.z3Max} ppm`;
+    targetPace = `${paces.rmRange} min/km en bloque tempo`;
+    estimatedTime = formatDurationRange(session.km, paces.rmLowSec + 3, paces.z2LowSec + 5);
+    structure = `${g}: 2–3 km de calentamiento progresivo, tramo sostenido a ritmo objetivo de maratón (${paces.rmRange} min/km) y 1–2 km suaves de enfriamiento hasta ${session.km} km.`;
+  } else if (/\+/.test(gLower) && /ritmo|\d:\d{2}/i.test(gLower)) {
+    targetZone = `Z2 (${bounds.z2Min}–${bounds.z2Max}) → Z3 (${bounds.z3Min}–${bounds.z3Max} ppm)`;
+    targetPace = `Z2 suave + cierre a ${paces.rmRange} min/km`;
+    estimatedTime = formatDurationRange(session.km, paces.rmHighSec + 5, paces.z2HighSec - 10);
+    structure = `${g}: primera parte cómoda sin pasar de Zona 2 y cambio progresivo al ritmo objetivo de maratón en el tramo final para acostumbrar las piernas a correr rápido con fatiga.`;
+  } else if (/rectas|progresivos/i.test(gLower) || session.type === "Activación") {
+    targetZone = `Z1–Z2 · < ${bounds.z2Min + 8} ppm`;
+    targetPace = "Trote cómodo + progresivos";
+    estimatedTime = formatDurationRange(session.km, paces.z2LowSec, paces.z1HighSec - 10);
+    structure = `${g}: rodaje muy suave de activación de ${session.km} km con aceleraciones cortas y fluidas al final para dejar las piernas frescas sin generar fatiga.`;
+  } else if (/z1|suaves|regenerativo/i.test(gLower)) {
+    const capMatch = /<\s*(\d+)/.exec(g);
+    targetZone = capMatch ? `Z1–Z2 · < ${capMatch[1]} ppm` : `Z1–Z2 · < ${bounds.z2Min + 6} ppm`;
+    targetPace = `${paces.z1Range} min/km`;
+    estimatedTime = formatDurationRange(session.km, paces.z1LowSec, paces.z1HighSec);
+    structure = `${g}: salida regenerativa y suave de ${session.km} km priorizando mantener las pulsaciones bajas por debajo del límite aeróbico.`;
+  } else if (session.type === "Tirada Larga") {
+    targetZone = `Z2 · ${bounds.z2Min}–${bounds.z2Max} ppm`;
+    targetPace = `${paces.longRange} min/km`;
+    estimatedTime = formatDurationRange(session.km, paces.longLowSec, paces.longHighSec);
+    structure = `${g}: tirada larga continua de ${session.km} km a ritmo cómodo y constante en Zona 2 para adaptar tendones, articulaciones y metabolismo de grasas.`;
+  }
+
+  const hydration =
+    session.gels > 0
+      ? `${session.gels} ${session.gels === 1 ? "gel" : "geles"} repartidos cada 35–40 min con agua`
+      : "Agua / hidratación habitual";
+
+  const weekDates = weekDays(session.date);
+  const matchedMilestone =
+    milestonesList.find((m) => m.date === session.date) ??
+    milestonesList.find((m) => weekDates.includes(m.date)) ??
+    null;
+
+  return {
+    phase,
+    targetZone,
+    targetPace,
+    estimatedTime,
+    structure,
+    hydration,
+    milestoneName: matchedMilestone ? matchedMilestone.name : null,
+  };
+}
