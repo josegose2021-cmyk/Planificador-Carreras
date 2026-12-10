@@ -1512,6 +1512,7 @@ function Index() {
               sessions={sessions}
               totalWeeks={totalWeeks}
               thresholdHr={thresholdHr}
+              activityDetails={activityDetails}
             />
           </div>
           <section id="training" className="training-section">

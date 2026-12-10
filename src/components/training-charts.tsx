@@ -1,3 +1,4 @@
+import { useState, useMemo } from "react";
 import {
   BarChart,
   Bar,
@@ -11,20 +12,34 @@ import {
   ReferenceLine,
   ReferenceArea,
 } from "recharts";
-import { computeHrZoneBounds, THRESHOLD, type Results, type Session } from "@/lib/training";
+import { Button } from "@/components/ui/button";
+import {
+  computeHrZoneBounds,
+  THRESHOLD,
+  type Results,
+  type Session,
+  type ActivityDetails,
+} from "@/lib/training";
+import { AerobicEfficiencyCard } from "./aerobic-efficiency-card";
+
 export function TrainingCharts({
   results,
   selected,
   sessions,
   totalWeeks = 21,
   thresholdHr = THRESHOLD,
+  activityDetails = {},
 }: {
   results: Results;
   selected: number | "all";
   sessions: Session[];
   totalWeeks?: number;
   thresholdHr?: number;
+  activityDetails?: ActivityDetails;
 }) {
+  const [hrViewMode, setHrViewMode] = useState<"global" | "monthly" | "weekly">("global");
+  const [hrOnlyLongRuns, setHrOnlyLongRuns] = useState(false);
+
   const bounds = computeHrZoneBounds(thresholdHr);
   const weekly = Array.from({ length: totalWeeks }, (_, i) => ({
     name: `S${i + 1}`,
@@ -35,20 +50,68 @@ export function TrainingCharts({
   }));
   const maxWeeklyKm = Math.max(80, ...weekly.map((w) => Math.max(w.planned, w.actual)));
   const yMax = Math.ceil(maxWeeklyKm / 10) * 10;
-  const points = sessions
-    .filter((s) => selected === "all" || s.week === selected)
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .map((s) => ({
-      date: new Date(`${s.date}T12:00:00`).toLocaleDateString("es", {
-        day: "2-digit",
-        month: "2-digit",
-      }),
-      hr: results[s.id]?.completed && results[s.id]?.hr ? results[s.id]?.hr : null,
-    }));
-  const hasHr = points.some((s) => s.hr);
+
+  const hrPoints = useMemo(() => {
+    if (hrViewMode === "monthly") {
+      const groups = new Map<string, { monthLabel: string; hrs: number[]; dateKey: string }>();
+      for (const s of sessions) {
+        const res = results[s.id];
+        if (!res || !res.completed || !res.hr || res.hr <= 30) continue;
+        if (hrOnlyLongRuns && s.km < 14 && res.km < 14) continue;
+        const monthKey = s.date.slice(0, 7);
+        if (!groups.has(monthKey)) {
+          const [y, m] = monthKey.split("-");
+          const dateObj = new Date(Number(y), Number(m) - 1, 1);
+          const label = dateObj.toLocaleDateString("es", { month: "short", year: "2-digit" });
+          groups.set(monthKey, {
+            monthLabel: label.charAt(0).toUpperCase() + label.slice(1),
+            hrs: [],
+            dateKey: monthKey,
+          });
+        }
+        groups.get(monthKey)!.hrs.push(res.hr);
+      }
+      const sortedKeys = Array.from(groups.keys()).sort();
+      return sortedKeys.map((key) => {
+        const g = groups.get(key)!;
+        const avgHr = Math.round(g.hrs.reduce((a, b) => a + b, 0) / g.hrs.length);
+        return {
+          date: g.monthLabel,
+          hr: avgHr,
+          dateKey: key,
+        };
+      });
+    }
+
+    const targetWeek = typeof selected === "number" ? selected : 1;
+    const filtered = sessions.filter((s) => {
+      const res = results[s.id];
+      if (!res || !res.completed || !res.hr || res.hr <= 30) return false;
+      if (hrOnlyLongRuns && s.km < 14 && res.km < 14) return false;
+      if (hrViewMode === "weekly") {
+        return s.week === targetWeek;
+      }
+      return true;
+    });
+
+    return filtered
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((s) => ({
+        date: new Date(`${s.date}T12:00:00`).toLocaleDateString("es", {
+          day: "2-digit",
+          month: "2-digit",
+        }),
+        hr: results[s.id]?.completed && results[s.id]?.hr ? results[s.id]?.hr : null,
+        dateKey: s.date,
+      }));
+  }, [sessions, results, hrViewMode, selected, hrOnlyLongRuns]);
+
+  const hasHr = hrPoints.some((s) => s.hr);
   const yDomainMax = Math.max(180, bounds.lthr + 14);
+
   return (
-    <div className="charts-grid">
+    <div className="space-y-8">
+      {/* 1. El camino a los 42,195 km */}
       <section className="chart-section">
         <div className="section-heading">
           <div>
@@ -70,7 +133,11 @@ export function TrainingCharts({
         </div>
         <div className="chart-frame">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={weekly} margin={{ top: 10, right: 2, left: -24, bottom: 0 }} barGap={2}>
+            <BarChart
+              data={weekly}
+              margin={{ top: 10, right: 12, left: -19, bottom: 0 }}
+              barGap={2}
+            >
               <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 5" />
               <XAxis
                 dataKey="name"
@@ -111,15 +178,68 @@ export function TrainingCharts({
           <span>TAPERING</span>
         </div>
       </section>
+
+      {/* 2. Tu corazón, bajo control */}
       <section className="chart-section">
         <div className="section-heading">
           <div>
             <h2>Tu corazón, bajo control</h2>
             <p>Pulsaciones medias por sesión</p>
           </div>
-          <span className="mini-label">
-            {selected === "all" ? "PLAN COMPLETO" : `SEMANA ${selected}`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-md bg-muted p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setHrViewMode("global")}
+                className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                  hrViewMode === "global"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Global
+              </button>
+              <button
+                type="button"
+                onClick={() => setHrViewMode("monthly")}
+                className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                  hrViewMode === "monthly"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Mensual
+              </button>
+              <button
+                type="button"
+                onClick={() => setHrViewMode("weekly")}
+                className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                  hrViewMode === "weekly"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {typeof selected === "number" ? `Semana ${selected}` : "Semana 1"}
+              </button>
+            </div>
+            <Button
+              variant={hrOnlyLongRuns ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setHrOnlyLongRuns(!hrOnlyLongRuns)}
+              className="h-7 text-[11px]"
+            >
+              {hrOnlyLongRuns ? "Solo Tiradas ≥14km" : "Todos los rodajes"}
+            </Button>
+            <span className="mini-label">
+              {hrViewMode === "global"
+                ? "PLAN COMPLETO"
+                : hrViewMode === "monthly"
+                  ? "VISTA MENSUAL"
+                  : typeof selected === "number"
+                    ? `SEMANA ${selected}`
+                    : "SEMANA 1"}
+            </span>
+          </div>
         </div>
         <div className="chart-legend">
           <span>
@@ -134,7 +254,7 @@ export function TrainingCharts({
         </div>
         <div className="chart-frame">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={points} margin={{ top: 10, right: 12, left: -19, bottom: 0 }}>
+            <LineChart data={hrPoints} margin={{ top: 10, right: 12, left: -19, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 5" />
               <XAxis
                 dataKey="date"
@@ -179,6 +299,15 @@ export function TrainingCharts({
           UMBRAL ANAERÓBICO <strong>{bounds.lthr} ppm</strong>
         </div>
       </section>
+
+      {/* 3. Eficiencia Aeróbica */}
+      <div>
+        <AerobicEfficiencyCard
+          results={results}
+          sessions={sessions}
+          activityDetails={activityDetails}
+        />
+      </div>
     </div>
   );
 }
