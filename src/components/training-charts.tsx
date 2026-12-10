@@ -21,6 +21,8 @@ import {
   type ActivityDetails,
 } from "@/lib/training";
 import { AerobicEfficiencyCard } from "./aerobic-efficiency-card";
+import { ShoesCard } from "./shoes-card";
+import { type Shoe } from "@/lib/shoes";
 
 export function TrainingCharts({
   results,
@@ -29,6 +31,9 @@ export function TrainingCharts({
   totalWeeks = 21,
   thresholdHr = THRESHOLD,
   activityDetails = {},
+  shoes = [],
+  onSaveShoes = () => {},
+  shoeAssignments = {},
 }: {
   results: Results;
   selected: number | "all";
@@ -36,6 +41,9 @@ export function TrainingCharts({
   totalWeeks?: number;
   thresholdHr?: number;
   activityDetails?: ActivityDetails;
+  shoes?: Shoe[];
+  onSaveShoes?: (shoes: Shoe[]) => void;
+  shoeAssignments?: Record<string, string>;
 }) {
   const [hrViewMode, setHrViewMode] = useState<"global" | "monthly" | "weekly">("global");
   const [hrOnlyLongRuns, setHrOnlyLongRuns] = useState(false);
@@ -58,6 +66,13 @@ export function TrainingCharts({
         const res = results[s.id];
         if (!res || !res.completed || !res.hr || res.hr <= 30) continue;
         if (hrOnlyLongRuns && s.km < 14 && res.km < 14) continue;
+        const detail = activityDetails[s.id];
+        const name = detail?.name ?? s.goal;
+        const description = detail?.description ?? "";
+        const lower = `${name} ${description}`.toLowerCase();
+        if (/ride|cycling|bike|gym|strength|weight|natación|swim|swimming/i.test(lower)) {
+          continue;
+        }
         const monthKey = s.date.slice(0, 7);
         if (!groups.has(monthKey)) {
           const [y, m] = monthKey.split("-");
@@ -88,6 +103,13 @@ export function TrainingCharts({
       const res = results[s.id];
       if (!res || !res.completed || !res.hr || res.hr <= 30) return false;
       if (hrOnlyLongRuns && s.km < 14 && res.km < 14) return false;
+      const detail = activityDetails[s.id];
+      const name = detail?.name ?? s.goal;
+      const description = detail?.description ?? "";
+      const lower = `${name} ${description}`.toLowerCase();
+      if (/ride|cycling|bike|gym|strength|weight|natación|swim|swimming/i.test(lower)) {
+        return false;
+      }
       if (hrViewMode === "weekly") {
         return s.week === targetWeek;
       }
@@ -104,7 +126,7 @@ export function TrainingCharts({
         hr: results[s.id]?.completed && results[s.id]?.hr ? results[s.id]?.hr : null,
         dateKey: s.date,
       }));
-  }, [sessions, results, hrViewMode, selected, hrOnlyLongRuns]);
+  }, [sessions, results, hrViewMode, selected, hrOnlyLongRuns, activityDetails]);
 
   const hasHr = hrPoints.some((s) => s.hr);
   const yDomainMax = Math.max(180, bounds.lthr + 14);
@@ -306,6 +328,17 @@ export function TrainingCharts({
           results={results}
           sessions={sessions}
           activityDetails={activityDetails}
+        />
+      </div>
+
+      {/* 4. Mis Zapatillas */}
+      <div>
+        <ShoesCard
+          shoes={shoes}
+          onSaveShoes={onSaveShoes}
+          sessions={sessions}
+          results={results}
+          shoeAssignments={shoeAssignments}
         />
       </div>
     </div>

@@ -49,6 +49,8 @@ import { AccumulatedKmDialog } from "@/components/km-accumulated-dialog";
 import { CurrentWeekDialog } from "@/components/current-week-dialog";
 import { OnboardingWizard } from "@/components/onboarding-wizard";
 import { PlannedSessionDialog } from "@/components/planned-session-dialog";
+import { RaceDayDialog } from "@/components/race-day-dialog";
+import { DEFAULT_SHOES, type Shoe } from "@/lib/shoes";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import {
   Select,
@@ -219,6 +221,40 @@ function Index() {
   const [lastSync, setLastSync] = useState("");
   const [editing, setEditing] = useState<Session | null>(null);
   const [tab, setTab] = useState("Resumen");
+  const [shoes, setShoes] = useState<Shoe[]>(() => {
+    try {
+      const saved = localStorage.getItem("sub4-shoes");
+      return saved ? JSON.parse(saved) : DEFAULT_SHOES;
+    } catch {
+      return DEFAULT_SHOES;
+    }
+  });
+  const [shoeAssignments, setShoeAssignments] = useState<Record<string, string>>(() => {
+    try {
+      const saved = localStorage.getItem("sub4-shoe-assignments");
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [raceDayOpen, setRaceDayOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("sub4-shoes", JSON.stringify(shoes));
+    } catch {
+      // ignore
+    }
+  }, [shoes]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("sub4-shoe-assignments", JSON.stringify(shoeAssignments));
+    } catch {
+      // ignore
+    }
+  }, [shoeAssignments]);
+
   const [activityDetails, setActivityDetails] = useState<ActivityDetails>({});
   const [detailTarget, setDetailTarget] = useState<DetailTarget | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -1391,6 +1427,14 @@ function Index() {
               </h2>
             </div>
             <div className="sync-area">
+              <Button
+                variant="outline"
+                onClick={() => setRaceDayOpen(true)}
+                className="h-9 gap-1.5 text-xs"
+              >
+                <Flag className="size-3.5" />
+                Estrategia Día D
+              </Button>
               <span className="connection-label">
                 <i className={key ? "connected" : ""} />
                 {lastSync ? `Última sincronización: ${lastSync}` : "Intervals.icu · Garmin"}
@@ -1513,6 +1557,9 @@ function Index() {
               totalWeeks={totalWeeks}
               thresholdHr={thresholdHr}
               activityDetails={activityDetails}
+              shoes={shoes}
+              onSaveShoes={setShoes}
+              shoeAssignments={shoeAssignments}
             />
           </div>
           <section id="training" className="training-section">
@@ -2052,6 +2099,11 @@ function Index() {
           setDetailLoading(false);
           setDetailError("");
         }}
+      />
+      <RaceDayDialog
+        open={raceDayOpen}
+        onOpenChange={setRaceDayOpen}
+        defaultTargetTime={activeProfile.targetTime || "04:00:00"}
       />
       <AccumulatedKmDialog
         open={kmDialogOpen}
