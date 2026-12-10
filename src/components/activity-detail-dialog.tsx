@@ -66,6 +66,9 @@ export function ActivityDetailDialog({
   hasApiKey,
   onRefresh,
   onClose,
+  shoes,
+  assignedShoeId,
+  onAssignShoe,
 }: {
   target: DetailTarget | null;
   detail: ActivityDetail | undefined;
@@ -74,6 +77,9 @@ export function ActivityDetailDialog({
   hasApiKey: boolean;
   onRefresh: () => void;
   onClose: () => void;
+  shoes?: Array<{ id: string; name: string }>;
+  assignedShoeId?: string;
+  onAssignShoe?: (sessionId: string, shoeId: string) => void;
 }) {
   if (!target) return null;
 
@@ -270,6 +276,33 @@ export function ActivityDetailDialog({
             </div>
           </div>
         </div>
+
+        {target.isRun && shoes && shoes.length > 0 && onAssignShoe && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background/50 px-3 py-2 text-xs">
+            <div className="flex items-center gap-2">
+              <Footprints className="size-3.5 text-primary" />
+              <span className="text-muted-foreground">Zapatilla:</span>
+              <strong className="text-foreground">
+                {shoes.find((s) => s.id === assignedShoeId)?.name ?? "Asignación automática"}
+              </strong>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] text-muted-foreground">Cambiar:</span>
+              <select
+                value={assignedShoeId ?? ""}
+                onChange={(e) => onAssignShoe(target.key, e.target.value)}
+                className="h-7 rounded border border-border bg-background px-2 text-xs text-foreground"
+              >
+                <option value="">Selección automática</option>
+                {shoes.map((sh) => (
+                  <option key={sh.id} value={sh.id}>
+                    {sh.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
 
         {zoneSum > 0 && (
           <section className="mt-5 rounded-md border border-border bg-background/50 p-3.5">

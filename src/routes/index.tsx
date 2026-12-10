@@ -42,6 +42,7 @@ import { useFirebaseAuth } from "@/components/firebase-provider";
 import { TrainingCharts } from "@/components/training-charts";
 import { ActivityInboxReview } from "@/components/activity-inbox";
 import { CrossTrainingSection } from "@/components/cross-training";
+import { ActivityCalendar } from "@/components/activity-calendar";
 import { ActivityDetailDialog, type DetailTarget } from "@/components/activity-detail-dialog";
 import { HrZonesDialog } from "@/components/hr-zones-dialog";
 import { MilestonesDialog } from "@/components/milestones-dialog";
@@ -254,6 +255,18 @@ function Index() {
       // ignore
     }
   }, [shoeAssignments]);
+
+  const handleAssignShoe = (sessionId: string, shoeId: string) => {
+    setShoeAssignments((prev) => {
+      const next = { ...prev };
+      if (shoeId) {
+        next[sessionId] = shoeId;
+      } else {
+        delete next[sessionId];
+      }
+      return next;
+    });
+  };
 
   const [activityDetails, setActivityDetails] = useState<ActivityDetails>({});
   const [detailTarget, setDetailTarget] = useState<DetailTarget | null>(null);
@@ -1269,11 +1282,13 @@ function Index() {
       .getElementById(
         name === "Plan de entrenamiento"
           ? "training"
-          : name === "Análisis"
-            ? "analysis"
-            : name === "Extra"
-              ? "cross-training"
-              : "summary",
+          : name === "Calendario" || name === "Calendario de Actividad"
+            ? "activity-calendar"
+            : name === "Análisis"
+              ? "analysis"
+              : name === "Extra"
+                ? "cross-training"
+                : "summary",
       )
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -1327,7 +1342,7 @@ function Index() {
           </span>
         </a>
         <nav aria-label="Navegación principal">
-          {["Resumen", "Plan de entrenamiento", "Análisis", "Extra"].map((name) => (
+          {["Resumen", "Plan de entrenamiento", "Análisis", "Extra", "Calendario"].map((name) => (
             <Button
               key={name}
               variant="ghost"
@@ -1757,6 +1772,19 @@ function Index() {
               setNotice("Entrenamiento extra guardado.");
             }}
           />
+          <div id="activity-calendar" className="mt-8">
+            <ActivityCalendar
+              sessions={sessions}
+              results={results}
+              crossTraining={crossTraining}
+              activityDetails={activityDetails}
+              garminRunTypes={garminRunTypes}
+              shoes={shoes}
+              shoeAssignments={shoeAssignments}
+              onAssignShoe={handleAssignShoe}
+              today={today}
+            />
+          </div>
           <footer>
             <span>
               <Activity />{" "}
@@ -2090,6 +2118,9 @@ function Index() {
         loading={detailLoading}
         error={detailError}
         hasApiKey={Boolean(key.trim())}
+        shoes={shoes}
+        assignedShoeId={detailTarget ? shoeAssignments[detailTarget.key] : undefined}
+        onAssignShoe={handleAssignShoe}
         onRefresh={() => {
           if (detailTarget) void fetchActivityDetailFromIntervals(detailTarget, true);
         }}
