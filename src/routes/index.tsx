@@ -79,6 +79,8 @@ import {
   saveSessionResultToCloud,
   saveSessionTypeToCloud,
   saveSyncedBatchToCloud,
+  saveShoesToCloud,
+  saveShoeAssignmentToCloud,
   seedMissingLocalStateToCloud,
   subscribeCloudState,
 } from "@/lib/cloud-sync";
@@ -138,6 +140,7 @@ import {
 } from "@/lib/training";
 import cover from "@/assets/marathon-road.asset.json";
 export const Route = createFileRoute("/")({
+  ssr: false,
   head: () => ({
     meta: [
       { title: "Maratón Rock´n´Roll Madrid · Mi entrenamiento" },
@@ -222,39 +225,41 @@ function Index() {
   const [lastSync, setLastSync] = useState("");
   const [editing, setEditing] = useState<Session | null>(null);
   const [tab, setTab] = useState("Resumen");
-  const [shoes, setShoes] = useState<Shoe[]>(() => {
-    try {
-      const saved = localStorage.getItem("sub4-shoes");
-      return saved ? JSON.parse(saved) : DEFAULT_SHOES;
-    } catch {
-      return DEFAULT_SHOES;
-    }
-  });
-  const [shoeAssignments, setShoeAssignments] = useState<Record<string, string>>(() => {
-    try {
-      const saved = localStorage.getItem("sub4-shoe-assignments");
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [shoes, setShoes] = useState<Shoe[]>(DEFAULT_SHOES);
+  const [shoeAssignments, setShoeAssignments] = useState<Record<string, string>>({});
   const [raceDayOpen, setRaceDayOpen] = useState(false);
 
   useEffect(() => {
+    if (!ready) return;
     try {
       localStorage.setItem("sub4-shoes", JSON.stringify(shoes));
     } catch {
       // ignore
     }
-  }, [shoes]);
+  }, [shoes, ready]);
 
   useEffect(() => {
+    if (!ready) return;
     try {
       localStorage.setItem("sub4-shoe-assignments", JSON.stringify(shoeAssignments));
     } catch {
       // ignore
     }
-  }, [shoeAssignments]);
+  }, [shoeAssignments, ready]);
+
+  const handleSaveShoes = (nextShoes: Shoe[]) => {
+    setShoes(nextShoes);
+    try {
+      localStorage.setItem("sub4-shoes", JSON.stringify(nextShoes));
+    } catch {
+      // ignore
+    }
+    if (cloudSynced && user) {
+      void saveShoesToCloud(user.uid, nextShoes).catch((err) => {
+        console.error("Error al guardar zapatillas en la nube:", err);
+      });
+    }
+  };
 
   const handleAssignShoe = (sessionId: string, shoeId: string) => {
     setShoeAssignments((prev) => {
@@ -266,6 +271,11 @@ function Index() {
       }
       return next;
     });
+    if (cloudSynced && user) {
+      void saveShoeAssignmentToCloud(user.uid, sessionId, shoeId).catch((err) => {
+        console.error("Error al guardar asignación de zapatillas en la nube:", err);
+      });
+    }
   };
 
   const [activityDetails, setActivityDetails] = useState<ActivityDetails>({});
@@ -291,6 +301,8 @@ function Index() {
     athlete,
     key,
     lastSync,
+    shoes,
+    shoeAssignments,
   });
   localSnapshotRef.current = {
     today,
@@ -306,6 +318,8 @@ function Index() {
     athlete,
     key,
     lastSync,
+    shoes,
+    shoeAssignments,
   };
   if (fatalCloudError) throw fatalCloudError;
   useEffect(() => {
@@ -400,6 +414,28 @@ function Index() {
       setAthlete(localStorage.getItem("sub4-athlete") ?? "");
       setKey(localStorage.getItem("sub4-key") ?? "");
       setLastSync(localStorage.getItem("sub4-sync") ?? "");
+      const savedShoes = localStorage.getItem("sub4-shoes");
+      if (savedShoes) {
+        try {
+          const parsed = JSON.parse(savedShoes);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setShoes(parsed);
+          }
+        } catch {
+          // ignore
+        }
+      }
+      const savedAssignments = localStorage.getItem("sub4-shoe-assignments");
+      if (savedAssignments) {
+        try {
+          const parsed = JSON.parse(savedAssignments);
+          if (parsed && typeof parsed === "object") {
+            setShoeAssignments(parsed);
+          }
+        } catch {
+          // ignore
+        }
+      }
     } catch {
       setNotice("No se pudieron recuperar los datos guardados.");
     }
@@ -440,6 +476,8 @@ function Index() {
             intervalsKey: snap.key,
             lastSync: snap.lastSync,
           },
+          shoes: snap.shoes,
+          shoeAssignments: snap.shoeAssignments,
         });
         if (cancelled) return;
         if (cloud.runnerProfile) {
@@ -463,6 +501,22 @@ function Index() {
         setGarminRunTypes((old) => ({ ...old, ...cloud.garminRunTypes }));
         if (Object.keys(cloud.activityDetails).length > 0) {
           setActivityDetails((old) => mergeActivityDetails(old, cloud.activityDetails));
+        }
+        if (cloud.shoes.length > 0) {
+          setShoes(cloud.shoes);
+          try {
+            localStorage.setItem("sub4-shoes", JSON.stringify(cloud.shoes));
+          } catch {
+            // ignore
+          }
+        }
+        if (Object.keys(cloud.shoeAssignments).length > 0) {
+          setShoeAssignments(cloud.shoeAssignments);
+          try {
+            localStorage.setItem("sub4-shoe-assignments", JSON.stringify(cloud.shoeAssignments));
+          } catch {
+            // ignore
+          }
         }
         if (cloud.crossTrainings.length > 0) {
           setCrossTraining((old) => {
@@ -523,6 +577,22 @@ function Index() {
               setInbox((old) => ({ ...old, assignments: nextAssignments })),
             onActivityDetails: (nextDetails) =>
               setActivityDetails((old) => mergeActivityDetails(old, nextDetails)),
+            onShoes: (nextShoes) => {
+              setShoes(nextShoes);
+              try {
+                localStorage.setItem("sub4-shoes", JSON.stringify(nextShoes));
+              } catch {
+                // ignore
+              }
+            },
+            onShoeAssignments: (nextAssignments) => {
+              setShoeAssignments(nextAssignments);
+              try {
+                localStorage.setItem("sub4-shoe-assignments", JSON.stringify(nextAssignments));
+              } catch {
+                // ignore
+              }
+            },
             onSettings: (settings) => {
               if (settings.athleteId) {
                 setAthlete(settings.athleteId);
@@ -1573,7 +1643,7 @@ function Index() {
               thresholdHr={thresholdHr}
               activityDetails={activityDetails}
               shoes={shoes}
-              onSaveShoes={setShoes}
+              onSaveShoes={handleSaveShoes}
               shoeAssignments={shoeAssignments}
             />
           </div>

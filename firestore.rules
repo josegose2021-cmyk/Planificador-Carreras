@@ -263,6 +263,27 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidShoeItem(data) {
+      return data.keys().hasAll(['ownerId', 'shoeId', 'name', 'initialKm', 'limitKm', 'usageType', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'shoeId', 'name', 'initialKm', 'limitKm', 'usageType', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.shoeId is string && data.shoeId.size() >= 1 && data.shoeId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.initialKm is number && data.initialKm >= 0 && data.initialKm <= 20000 &&
+        data.limitKm is number && data.limitKm >= 50 && data.limitKm <= 20000 &&
+        data.usageType in ['daily', 'long', 'trail', 'manual'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidShoeAssignment(data) {
+      return data.keys().hasAll(['ownerId', 'sessionId', 'shoeId', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'sessionId', 'shoeId', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+        data.shoeId is string && data.shoeId.size() >= 1 && data.shoeId.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -535,6 +556,50 @@ service cloud.firestore {
           incoming().sessionId == existing().sessionId &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['garminType', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /shoes/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidShoeItem(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidShoeItem(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().shoeId == existing().shoeId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'initialKm', 'limitKm', 'usageType', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /shoeAssignments/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidShoeAssignment(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidShoeAssignment(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['shoeId', 'updatedAt']);
         allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
       }
     }

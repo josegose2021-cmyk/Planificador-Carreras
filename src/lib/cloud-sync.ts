@@ -14,6 +14,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { db, handleFirestoreError, OperationType, type User } from "@/lib/firebase";
+import { type Shoe, type ShoeUsageType } from "@/lib/shoes";
 import {
   DEFAULT_SUB4_PROFILE,
   GARMIN_RUN_TYPES as TRAINING_GARMIN_RUN_TYPES,
@@ -66,6 +67,8 @@ export interface CloudState {
   assignments: ActivityAssignments;
   activityDetails: ActivityDetails;
   settings: CloudSettings | null;
+  shoes: Shoe[];
+  shoeAssignments: Record<string, string>;
 }
 
 export function toSafeDocId(rawId: string): string {
@@ -489,6 +492,8 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
   const assignPath = `users/${uid}/activityAssignments`;
   const detailsPath = `users/${uid}/activityDetails`;
   const settingsPath = `users/${uid}/privateSettings/intervals`;
+  const shoesPath = `users/${uid}/shoes`;
+  const shoeAssignmentsPath = `users/${uid}/shoeAssignments`;
 
   const [
     runnerProfileSnap,
@@ -502,6 +507,8 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     assignSnap,
     detailsSnap,
     settingsSnap,
+    shoesSnap,
+    shoeAssignmentsSnap,
   ] = await Promise.all([
     getDoc(doc(db, runnerProfilePath)).catch((err) =>
       handleFirestoreError(err, OperationType.GET, runnerProfilePath),
@@ -536,6 +543,12 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     getDoc(doc(db, settingsPath)).catch((err) =>
       handleFirestoreError(err, OperationType.GET, settingsPath),
     ),
+    getDocs(query(collection(db, shoesPath), where("ownerId", "==", uid), limit(250))).catch(
+      (err) => handleFirestoreError(err, OperationType.LIST, shoesPath),
+    ),
+    getDocs(
+      query(collection(db, shoeAssignmentsPath), where("ownerId", "==", uid), limit(250)),
+    ).catch((err) => handleFirestoreError(err, OperationType.LIST, shoeAssignmentsPath)),
   ]);
 
   const results: Results = {};
@@ -631,6 +644,25 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     if (key) activityDetails[key] = parseActivityDetailDoc(data);
   }
 
+  const shoes: Shoe[] = shoesSnap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: String(data["shoeId"] ?? d.id),
+      name: String(data["name"] ?? "Zapatilla"),
+      initialKm: Number(data["initialKm"] ?? 0),
+      limitKm: Number(data["limitKm"] ?? 750),
+      usageType: (data["usageType"] as ShoeUsageType) ?? "daily",
+    };
+  });
+
+  const shoeAssignments: Record<string, string> = {};
+  for (const d of shoeAssignmentsSnap.docs) {
+    const data = d.data();
+    const sessionId = String(data["sessionId"] ?? d.id);
+    const shoeId = String(data["shoeId"] ?? "");
+    if (sessionId && shoeId) shoeAssignments[sessionId] = shoeId;
+  }
+
   let settings: CloudSettings | null = null;
   if (settingsSnap.exists()) {
     const data = settingsSnap.data();
@@ -657,6 +689,8 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     assignments,
     activityDetails,
     settings,
+    shoes,
+    shoeAssignments,
   };
 }
 
@@ -674,6 +708,8 @@ export function subscribeCloudState(
     onAssignments: (assignments: ActivityAssignments) => void;
     onActivityDetails: (details: ActivityDetails) => void;
     onSettings: (settings: CloudSettings) => void;
+    onShoes: (shoes: Shoe[]) => void;
+    onShoeAssignments: (assignments: Record<string, string>) => void;
   },
   onError: (err: unknown) => void,
 ): Unsubscribe {
@@ -958,6 +994,57 @@ export function subscribeCloudState(
     ),
   );
 
+  const shoesPath = `users/${uid}/shoes`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, shoesPath), where("ownerId", "==", uid), limit(250)),
+      (snap) => {
+        const shoes: Shoe[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: String(data["shoeId"] ?? d.id),
+            name: String(data["name"] ?? "Zapatilla"),
+            initialKm: Number(data["initialKm"] ?? 0),
+            limitKm: Number(data["limitKm"] ?? 750),
+            usageType: (data["usageType"] as ShoeUsageType) ?? "daily",
+          };
+        });
+        callbacks.onShoes(shoes);
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.LIST, shoesPath);
+        } catch (wrapped) {
+          onError(wrapped);
+        }
+      },
+    ),
+  );
+
+  const shoeAssignmentsPath = `users/${uid}/shoeAssignments`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, shoeAssignmentsPath), where("ownerId", "==", uid), limit(250)),
+      (snap) => {
+        const assignments: Record<string, string> = {};
+        for (const d of snap.docs) {
+          const data = d.data();
+          const sessionId = String(data["sessionId"] ?? d.id);
+          const shoeId = String(data["shoeId"] ?? "");
+          if (sessionId && shoeId) assignments[sessionId] = shoeId;
+        }
+        callbacks.onShoeAssignments(assignments);
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.LIST, shoeAssignmentsPath);
+        } catch (wrapped) {
+          onError(wrapped);
+        }
+      },
+    ),
+  );
+
   return () => {
     for (const unsub of unsubs) unsub();
   };
@@ -978,6 +1065,8 @@ export async function seedMissingLocalStateToCloud(
     assignments: ActivityAssignments;
     activityDetails: ActivityDetails;
     settings: CloudSettings;
+    shoes: Shoe[];
+    shoeAssignments: Record<string, string>;
   },
 ): Promise<number> {
   const ops: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
@@ -987,6 +1076,41 @@ export async function seedMissingLocalStateToCloud(
       ref: doc(db, "users", uid, "runnerProfiles", "current"),
       data: sanitizeRunnerProfile(uid, local.profile),
     });
+  }
+
+  if (cloud.shoes.length === 0 && local.shoes.length > 0) {
+    for (const shoe of local.shoes) {
+      const cleanId = toSafeDocId(shoe.id || `shoe-${Date.now()}`);
+      ops.push({
+        ref: doc(db, "users", uid, "shoes", cleanId),
+        data: {
+          ownerId: uid,
+          shoeId: cleanId,
+          name: (shoe.name.trim() || "Zapatilla").slice(0, 120),
+          initialKm: clamp(Number(shoe.initialKm) || 0, 0, 20000),
+          limitKm: clamp(Number(shoe.limitKm) || 750, 50, 20000),
+          usageType: ["daily", "long", "trail", "manual"].includes(shoe.usageType)
+            ? shoe.usageType
+            : "daily",
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+
+  for (const [sessionId, shoeId] of Object.entries(local.shoeAssignments)) {
+    if (!cloud.shoeAssignments[sessionId] && shoeId && shoeId.trim() && sessionId.trim()) {
+      const cleanSessionId = toSafeDocId(sessionId);
+      ops.push({
+        ref: doc(db, "users", uid, "shoeAssignments", cleanSessionId),
+        data: {
+          ownerId: uid,
+          sessionId: cleanSessionId,
+          shoeId: toSafeDocId(shoeId),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
   }
 
   for (const [id, r] of Object.entries(local.results)) {
@@ -1365,5 +1489,70 @@ export async function saveSyncedBatchToCloud(
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
+  }
+}
+
+export async function saveShoesToCloud(uid: string, shoes: Shoe[]) {
+  const path = `users/${uid}/shoes`;
+  try {
+    const activeIds = new Set(shoes.map((s) => toSafeDocId(s.id || "shoe-1")));
+    const existingSnap = await getDocs(
+      query(collection(db, path), where("ownerId", "==", uid), limit(250)),
+    );
+    const batch = writeBatch(db);
+
+    for (const d of existingSnap.docs) {
+      if (!activeIds.has(d.id)) {
+        batch.delete(d.ref);
+      }
+    }
+
+    for (const shoe of shoes) {
+      const cleanId = toSafeDocId(shoe.id || `shoe-${Date.now()}`);
+      const ref = doc(db, path, cleanId);
+      batch.set(ref, {
+        ownerId: uid,
+        shoeId: cleanId,
+        name: (shoe.name.trim() || "Zapatilla").slice(0, 120),
+        initialKm: clamp(Number(shoe.initialKm) || 0, 0, 20000),
+        limitKm: clamp(Number(shoe.limitKm) || 750, 50, 20000),
+        usageType: ["daily", "long", "trail", "manual"].includes(shoe.usageType)
+          ? shoe.usageType
+          : "daily",
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteShoeFromCloud(uid: string, shoeId: string) {
+  const safeId = toSafeDocId(shoeId);
+  const path = `users/${uid}/shoes/${safeId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveShoeAssignmentToCloud(uid: string, sessionId: string, shoeId: string) {
+  const safeSessionId = toSafeDocId(sessionId);
+  const path = `users/${uid}/shoeAssignments/${safeSessionId}`;
+  try {
+    if (!shoeId || !shoeId.trim()) {
+      await deleteDoc(doc(db, path));
+    } else {
+      await setDoc(doc(db, path), {
+        ownerId: uid,
+        sessionId: safeSessionId,
+        shoeId: toSafeDocId(shoeId),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, shoeId ? OperationType.WRITE : OperationType.DELETE, path);
   }
 }

@@ -612,6 +612,74 @@
         }
       },
       "required": ["ownerId", "sessionId", "km", "goal", "gels", "updatedAt"]
+    },
+    "ShoeItem": {
+      "title": "ShoeItem",
+      "description": "Running shoe pair with usage type and lifespan limits.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "shoeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "initialKm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20000
+        },
+        "limitKm": {
+          "type": "number",
+          "minimum": 50,
+          "maximum": 20000
+        },
+        "usageType": {
+          "type": "string",
+          "enum": ["daily", "long", "trail", "manual"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "shoeId", "name", "initialKm", "limitKm", "usageType", "updatedAt"]
+    },
+    "ShoeAssignment": {
+      "title": "ShoeAssignment",
+      "description": "Manual or explicit shoe assigned to a specific running session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "shoeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "sessionId", "shoeId", "updatedAt"]
     }
   },
   "firestore": {
@@ -686,6 +754,18 @@
         "$ref": "#/entities/ActivityDetailDoc"
       },
       "description": "Extended Intervals.icu activity telemetry and km splits."
+    },
+    "/users/{userId}/shoes/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ShoeItem"
+      },
+      "description": "Running shoe inventory."
+    },
+    "/users/{userId}/shoeAssignments/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ShoeAssignment"
+      },
+      "description": "Shoe assignments for running sessions."
     }
   }
 }

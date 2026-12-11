@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Trash2, Shoe as ShoeIcon, AlertTriangle, CheckCircle2 } from "lucide-react";
 import {
   Dialog,
@@ -35,6 +35,12 @@ export function ShoesDialog({
   const [initialKm, setInitialKm] = useState("0");
   const [limitKm, setLimitKm] = useState("750");
   const [usageType, setUsageType] = useState<ShoeUsageType>("daily");
+
+  useEffect(() => {
+    if (open) {
+      setList(shoes);
+    }
+  }, [open, shoes]);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();

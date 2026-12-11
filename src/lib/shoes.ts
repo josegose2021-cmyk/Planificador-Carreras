@@ -11,17 +11,17 @@ export interface Shoe {
 export const DEFAULT_SHOES: Shoe[] = [
   {
     id: "shoe-1",
-    name: "Nike Pegasus 40",
+    name: "Clifton 10_2026",
     initialKm: 0,
     limitKm: 750,
     usageType: "daily",
   },
   {
     id: "shoe-2",
-    name: "Asics Metaspeed Sky",
+    name: "Trabuco",
     initialKm: 0,
-    limitKm: 500,
-    usageType: "long",
+    limitKm: 750,
+    usageType: "trail",
   },
 ];
 

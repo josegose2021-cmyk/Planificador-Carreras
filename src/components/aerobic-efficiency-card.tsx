@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import {
   ResponsiveContainer,
   LineChart,
@@ -27,6 +27,7 @@ export function AerobicEfficiencyCard({
   const [onlyLongRuns, setOnlyLongRuns] = useState(false);
   const [viewMode, setViewMode] = useState<"global" | "monthly">("global");
   const [excludedIds, setExcludedIds] = useState<string[]>([]);
+  const isLoadedRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -36,10 +37,13 @@ export function AerobicEfficiencyCard({
       }
     } catch {
       // ignore
+    } finally {
+      isLoadedRef.current = true;
     }
   }, []);
 
   useEffect(() => {
+    if (!isLoadedRef.current) return;
     try {
       localStorage.setItem("sub4-ef-excluded", JSON.stringify(excludedIds));
     } catch {

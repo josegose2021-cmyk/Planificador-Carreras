@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Flag, Trophy, Clock, Zap, Droplet } from "lucide-react";
 import {
   Dialog,
@@ -30,6 +30,12 @@ export function RaceDayDialog({
   const [targetTimeStr, setTargetTimeStr] = useState(defaultTargetTime);
   const [strategy, setStrategy] = useState<"constant" | "negative">("constant");
   const [gelCount, setGelCount] = useState<number>(5);
+
+  useEffect(() => {
+    if (open && defaultTargetTime) {
+      setTargetTimeStr(defaultTargetTime);
+    }
+  }, [open, defaultTargetTime]);
 
   // Parse targetTimeStr (HH:MM:SS or MM:SS) to total seconds
   const parseSeconds = (str: string): number => {
