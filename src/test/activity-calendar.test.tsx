@@ -143,4 +143,76 @@ describe("ActivityCalendar", () => {
     expect(screen.getAllByText(/ciclismo/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Nike Pegasus 40").length).toBeGreaterThan(0);
   });
+
+  it("muestra la hora de inicio y aplica las zapatillas de joseMode por defecto", () => {
+    const joseShoes: Shoe[] = [
+      { id: "hoka-25", name: "Hoka 2025", initialKm: 0, limitKm: 750, usageType: "daily" },
+      { id: "hoka-26", name: "Hoka 2026", initialKm: 0, limitKm: 750, usageType: "daily" },
+      { id: "trabuco", name: "Trabuco", initialKm: 0, limitKm: 750, usageType: "trail" },
+    ];
+    const monSession: Session[] = [
+      {
+        id: "w1-s1",
+        week: 1,
+        date: "2026-11-30",
+        km: 8,
+        goal: "Series Z4",
+        type: "Carrera Grupo",
+        gels: 0,
+      },
+    ];
+    const monResults: Results = {
+      "w1-s1": {
+        completed: true,
+        km: 8.1,
+        seconds: 2500,
+        hr: 148,
+        cadence: 176,
+        zones: [0, 1200, 1300, 0, 0],
+        source: "Garmin",
+      },
+    };
+
+    render(
+      <ActivityCalendar
+        sessions={monSession}
+        results={monResults}
+        crossTraining={[]}
+        activityDetails={{
+          "w1-s1": {
+            activityId: "123",
+            name: "Series lunes",
+            startTime: "19:35",
+            deviceName: "Garmin",
+            distanceKm: 8.1,
+            movingSeconds: 2500,
+            elapsedSeconds: 2550,
+            avgHr: 148,
+            maxHr: 168,
+            avgCadence: 176,
+            maxCadence: 188,
+            elevationGain: 25,
+            elevationLoss: 25,
+            calories: 510,
+            trainingLoad: 72,
+            intensity: 85,
+            trimp: 78,
+            zones: [0, 1200, 1300, 0, 0],
+            splits: [],
+            intervals: [],
+            route: [],
+          },
+        }}
+        garminRunTypes={{}}
+        shoes={joseShoes}
+        shoeAssignments={{}}
+        onAssignShoe={vi.fn()}
+        today="2026-11-30"
+        joseMode
+      />,
+    );
+
+    expect(screen.getByText("19:35")).toBeInTheDocument();
+    expect(screen.getAllByText("Hoka 2025").length).toBeGreaterThan(0);
+  });
 });

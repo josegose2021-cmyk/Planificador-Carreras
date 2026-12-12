@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Cloud,
   Download,
   Flag,
@@ -51,7 +52,7 @@ import { CurrentWeekDialog } from "@/components/current-week-dialog";
 import { OnboardingWizard } from "@/components/onboarding-wizard";
 import { PlannedSessionDialog } from "@/components/planned-session-dialog";
 import { RaceDayDialog } from "@/components/race-day-dialog";
-import { DEFAULT_SHOES, type Shoe } from "@/lib/shoes";
+import { DEFAULT_SHOES, resolveShoeForSession, type Shoe } from "@/lib/shoes";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import {
   Select,
@@ -193,6 +194,7 @@ const blank: Result = {
 function Progress({ value, max }: { value: number; max: number }) {
   return <progress className="metric-progress" max={max || 1} value={Math.min(value, max || 1)} />;
 }
+const JOSE_ACCOUNT_EMAIL = "josegose2021@gmail.com";
 function Index() {
   const { user, authReady, authBusy, authError, signInWithGoogle, signOutUser, clearAuthError } =
     useFirebaseAuth();
@@ -228,6 +230,27 @@ function Index() {
   const [shoes, setShoes] = useState<Shoe[]>(DEFAULT_SHOES);
   const [shoeAssignments, setShoeAssignments] = useState<Record<string, string>>({});
   const [raceDayOpen, setRaceDayOpen] = useState(false);
+  const [cachedJosePlan, setCachedJosePlan] = useState(false);
+
+  useEffect(() => {
+    if (!authReady) return;
+    const email = user?.email?.toLowerCase() ?? "";
+    if (email === JOSE_ACCOUNT_EMAIL) {
+      setCachedJosePlan(true);
+      try {
+        localStorage.setItem("sub4-jose-plan", "1");
+      } catch {
+        // ignore
+      }
+    } else if (email) {
+      setCachedJosePlan(false);
+      try {
+        localStorage.removeItem("sub4-jose-plan");
+      } catch {
+        // ignore
+      }
+    }
+  }, [authReady, user?.email]);
 
   useEffect(() => {
     if (!ready) return;
@@ -414,6 +437,7 @@ function Index() {
       setAthlete(localStorage.getItem("sub4-athlete") ?? "");
       setKey(localStorage.getItem("sub4-key") ?? "");
       setLastSync(localStorage.getItem("sub4-sync") ?? "");
+      setCachedJosePlan(localStorage.getItem("sub4-jose-plan") === "1");
       const savedShoes = localStorage.getItem("sub4-shoes");
       if (savedShoes) {
         try {
@@ -484,7 +508,13 @@ function Index() {
           setProfile(cloud.runnerProfile);
           setProfileNameDraft(cloud.runnerProfile.name);
           try {
-            const cloudGen = generateTrainingPlan(cloud.runnerProfile);
+            const cloudVariant =
+              user?.email?.toLowerCase() === JOSE_ACCOUNT_EMAIL
+                ? ("jose-2027" as const)
+                : undefined;
+            const cloudGen = generateTrainingPlan(cloud.runnerProfile, {
+              planVariant: cloudVariant,
+            });
             localStorage.setItem("sub4-profile", JSON.stringify(cloud.runnerProfile));
             localStorage.setItem("sub4-generated-plan", JSON.stringify(cloudGen.plan));
             if (!snap.profile) {
@@ -691,7 +721,12 @@ function Index() {
     }
   }, [activityDetails, ready]);
   const activeProfile = profile ?? DEFAULT_SUB4_PROFILE;
-  const generated = useMemo(() => generateTrainingPlan(activeProfile), [activeProfile]);
+  const isJosePlan = user?.email ? user.email.toLowerCase() === JOSE_ACCOUNT_EMAIL : cachedJosePlan;
+  const planVariant = isJosePlan ? ("jose-2027" as const) : undefined;
+  const generated = useMemo(
+    () => generateTrainingPlan(activeProfile, { planVariant }),
+    [activeProfile, planVariant],
+  );
   const {
     plan: activePlan,
     weekLabels: activeWeekLabels,
@@ -1638,13 +1673,16 @@ function Index() {
             <TrainingCharts
               results={results}
               selected={selected}
+              onSelectWeek={(week) => setSelected(week)}
               sessions={sessions}
               totalWeeks={totalWeeks}
               thresholdHr={thresholdHr}
               activityDetails={activityDetails}
+              garminRunTypes={garminRunTypes}
               shoes={shoes}
               onSaveShoes={handleSaveShoes}
               shoeAssignments={shoeAssignments}
+              joseMode={isJosePlan}
             />
           </div>
           <section id="training" className="training-section">
@@ -1813,6 +1851,7 @@ function Index() {
             sessions={activePlan}
             startDate={startDate}
             totalWeeks={totalWeeks}
+            activityDetails={activityDetails}
             onInspect={(extra) =>
               openActivityDetail({
                 key: extra.id,
@@ -1853,6 +1892,7 @@ function Index() {
               shoeAssignments={shoeAssignments}
               onAssignShoe={handleAssignShoe}
               today={today}
+              joseMode={isJosePlan}
             />
           </div>
           <footer>
@@ -2190,6 +2230,32 @@ function Index() {
         hasApiKey={Boolean(key.trim())}
         shoes={shoes}
         assignedShoeId={detailTarget ? shoeAssignments[detailTarget.key] : undefined}
+        resolvedShoe={(() => {
+          if (!detailTarget || !detailTarget.isRun) return undefined;
+          const s = sessions.find((item) => item.id === detailTarget.key);
+          const d = activityDetails[detailTarget.key];
+          const gType = garminRunTypes[detailTarget.key] ?? detectGarminRunType(d?.name, s?.type);
+          const isTrail =
+            gType === "Trail running" ||
+            gType === "Ultra trail" ||
+            s?.type === "Trail" ||
+            s?.type === "TrailRun" ||
+            /trail|monta[ñn]a/i.test(`${d?.name ?? ""} ${s?.goal ?? detailTarget.title}`);
+          return resolveShoeForSession(
+            detailTarget.key,
+            Math.max(d?.distanceKm || detailTarget.fallbackKm, s?.km ?? 0),
+            isTrail,
+            shoes,
+            shoeAssignments,
+            {
+              date: detailTarget.date,
+              type: s?.type,
+              goal: s?.goal ?? detailTarget.title,
+              name: d?.name,
+              joseMode: isJosePlan,
+            },
+          );
+        })()}
         onAssignShoe={handleAssignShoe}
         onRefresh={() => {
           if (detailTarget) void fetchActivityDetailFromIntervals(detailTarget, true);
@@ -2378,6 +2444,7 @@ function Index() {
         sessions={sessions}
         results={results}
         crossTrainings={crossTraining}
+        activityDetails={activityDetails}
         startDate={startDate}
         totalWeeks={totalWeeks}
         thresholdHr={thresholdHr}
@@ -2538,7 +2605,15 @@ function SessionCard({
       <div className="session-top">
         <span>
           {date.toLocaleDateString("es", { weekday: "long" })}
-          <strong>{date.toLocaleDateString("es", { day: "2-digit", month: "short" })}</strong>
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <strong>{date.toLocaleDateString("es", { day: "2-digit", month: "short" })}</strong>
+            {complete && detail?.startTime && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                <Clock className="size-3 text-primary" />
+                {detail.startTime}
+              </span>
+            )}
+          </span>
           {moved && <em className="moved-tag">Movida del {dayLabel(plannedDate)}</em>}
           {isPlanEdited && <em className="moved-tag">Plan editado</em>}
         </span>
@@ -2656,6 +2731,16 @@ function SessionCard({
             </span>
           </div>
         </>
+      ) : s.specialRace ? (
+        <div className="flex flex-1 flex-col" data-testid={`session-plan-preview-${s.id}`}>
+          <h4>{s.goal}</h4>
+          {typeof s.elevationGain === "number" && s.elevationGain > 0 && (
+            <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <Mountain className="size-3.5 text-primary" />
+              <span>Desnivel: +{s.elevationGain} m</span>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="flex flex-1 flex-col" data-testid={`session-plan-preview-${s.id}`}>
           <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-primary">

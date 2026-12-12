@@ -5,6 +5,7 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
+  Cell,
   Tooltip,
   ResponsiveContainer,
   LineChart,
@@ -19,6 +20,7 @@ import {
   type Results,
   type Session,
   type ActivityDetails,
+  type GarminRunTypeOverrides,
 } from "@/lib/training";
 import { AerobicEfficiencyCard } from "./aerobic-efficiency-card";
 import { ShoesCard } from "./shoes-card";
@@ -27,29 +29,36 @@ import { type Shoe } from "@/lib/shoes";
 export function TrainingCharts({
   results,
   selected,
+  onSelectWeek,
   sessions,
   totalWeeks = 21,
   thresholdHr = THRESHOLD,
   activityDetails = {},
+  garminRunTypes = {},
   shoes = [],
   onSaveShoes = () => {},
   shoeAssignments = {},
+  joseMode = false,
 }: {
   results: Results;
   selected: number | "all";
+  onSelectWeek?: (week: number) => void;
   sessions: Session[];
   totalWeeks?: number;
   thresholdHr?: number;
   activityDetails?: ActivityDetails;
+  garminRunTypes?: GarminRunTypeOverrides;
   shoes?: Shoe[];
   onSaveShoes?: (shoes: Shoe[]) => void;
   shoeAssignments?: Record<string, string>;
+  joseMode?: boolean;
 }) {
   const [hrViewMode, setHrViewMode] = useState<"global" | "monthly" | "weekly">("global");
   const [hrOnlyLongRuns, setHrOnlyLongRuns] = useState(false);
 
   const bounds = computeHrZoneBounds(thresholdHr);
   const weekly = Array.from({ length: totalWeeks }, (_, i) => ({
+    week: i + 1,
     name: `S${i + 1}`,
     planned: sessions.filter((s) => s.week === i + 1).reduce((a, s) => a + s.km, 0),
     actual: sessions
@@ -159,15 +168,65 @@ export function TrainingCharts({
               data={weekly}
               margin={{ top: 10, right: 12, left: -19, bottom: 0 }}
               barGap={2}
+              style={onSelectWeek ? { cursor: "pointer" } : undefined}
+              onClick={(state) => {
+                if (!onSelectWeek || !state) return;
+                const payloadWeek = (
+                  state as { activePayload?: Array<{ payload?: { week?: number } }> }
+                ).activePayload?.[0]?.payload?.week;
+                if (typeof payloadWeek === "number") {
+                  onSelectWeek(payloadWeek);
+                  return;
+                }
+                const tooltipIdx = (state as { activeTooltipIndex?: number }).activeTooltipIndex;
+                if (typeof tooltipIdx === "number" && weekly[tooltipIdx]) {
+                  onSelectWeek(weekly[tooltipIdx].week);
+                  return;
+                }
+                if (typeof state.activeLabel === "string") {
+                  const parsed = Number(state.activeLabel.replace(/^S/i, ""));
+                  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= totalWeeks) {
+                    onSelectWeek(parsed);
+                  }
+                }
+              }}
             >
               <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 5" />
               <XAxis
                 dataKey="name"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
                 interval="preserveStartEnd"
                 minTickGap={6}
+                tick={(props: { x?: number; y?: number; payload?: { value?: string } }) => {
+                  const label = props.payload?.value ?? "";
+                  const weekNum = Number(label.replace(/^S/i, ""));
+                  const isSel = typeof selected === "number" && selected === weekNum;
+                  return (
+                    <g
+                      transform={`translate(${props.x ?? 0},${props.y ?? 0})`}
+                      onClick={() => {
+                        if (onSelectWeek && Number.isFinite(weekNum) && weekNum >= 1) {
+                          onSelectWeek(weekNum);
+                        }
+                      }}
+                      style={onSelectWeek ? { cursor: "pointer" } : undefined}
+                    >
+                      <rect x={-12} y={0} width={24} height={22} fill="transparent" />
+                      <text
+                        x={0}
+                        y={0}
+                        dy={12}
+                        textAnchor="middle"
+                        fill={isSel ? "var(--primary)" : "var(--muted-foreground)"}
+                        fontSize={10}
+                        fontWeight={isSel ? 700 : 400}
+                      >
+                        {label}
+                      </text>
+                    </g>
+                  );
+                }}
               />
               <YAxis
                 axisLine={false}
@@ -188,8 +247,54 @@ export function TrainingCharts({
                   name === "planned" ? "Planificados" : "Reales",
                 ]}
               />
-              <Bar dataKey="planned" fill="var(--chart-plan)" radius={[2, 2, 0, 0]} />
-              <Bar dataKey="actual" fill="var(--primary)" radius={[2, 2, 0, 0]} />
+              <Bar
+                dataKey="planned"
+                fill="var(--chart-plan)"
+                radius={[2, 2, 0, 0]}
+                className={onSelectWeek ? "cursor-pointer" : undefined}
+                onClick={(entry, idx) => {
+                  const weekNum =
+                    Number(
+                      (entry as { week?: number; payload?: { week?: number } })?.week ??
+                        (entry as { payload?: { week?: number } })?.payload?.week,
+                    ) || (typeof idx === "number" ? idx + 1 : 0);
+                  if (onSelectWeek && Number.isFinite(weekNum) && weekNum >= 1) {
+                    onSelectWeek(weekNum);
+                  }
+                }}
+              >
+                {weekly.map((entry) => (
+                  <Cell
+                    key={`planned-${entry.week}`}
+                    fill="var(--chart-plan)"
+                    fillOpacity={typeof selected === "number" && selected !== entry.week ? 0.55 : 1}
+                  />
+                ))}
+              </Bar>
+              <Bar
+                dataKey="actual"
+                fill="var(--primary)"
+                radius={[2, 2, 0, 0]}
+                className={onSelectWeek ? "cursor-pointer" : undefined}
+                onClick={(entry, idx) => {
+                  const weekNum =
+                    Number(
+                      (entry as { week?: number; payload?: { week?: number } })?.week ??
+                        (entry as { payload?: { week?: number } })?.payload?.week,
+                    ) || (typeof idx === "number" ? idx + 1 : 0);
+                  if (onSelectWeek && Number.isFinite(weekNum) && weekNum >= 1) {
+                    onSelectWeek(weekNum);
+                  }
+                }}
+              >
+                {weekly.map((entry) => (
+                  <Cell
+                    key={`actual-${entry.week}`}
+                    fill="var(--primary)"
+                    fillOpacity={typeof selected === "number" && selected !== entry.week ? 0.65 : 1}
+                  />
+                ))}
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -339,6 +444,9 @@ export function TrainingCharts({
           sessions={sessions}
           results={results}
           shoeAssignments={shoeAssignments}
+          joseMode={joseMode}
+          activityDetails={activityDetails}
+          garminRunTypes={garminRunTypes}
         />
       </div>
     </div>

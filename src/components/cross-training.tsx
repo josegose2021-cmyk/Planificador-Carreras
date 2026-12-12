@@ -31,6 +31,7 @@ import {
   sortCrossTraining,
   START,
   weekDays,
+  type ActivityDetails,
   type CrossCategory,
   type CrossTraining,
   type Session,
@@ -57,6 +58,7 @@ export function CrossTrainingSection({
   sessions = plan,
   startDate = START,
   totalWeeks = 21,
+  activityDetails = {},
 }: {
   extras: CrossTraining[];
   today: string;
@@ -65,6 +67,7 @@ export function CrossTrainingSection({
   sessions?: Session[];
   startDate?: string;
   totalWeeks?: number;
+  activityDetails?: ActivityDetails;
 }) {
   const [filter, setFilter] = useState<CrossCategory | "all">("all");
   const [editing, setEditing] = useState<CrossTraining | null>(null);
@@ -208,6 +211,7 @@ export function CrossTrainingSection({
         {visible.map((extra) => {
           const Icon = icons[extra.category];
           const inspectable = Boolean(onInspect);
+          const startTime = activityDetails[extra.id]?.startTime;
           return (
             <article
               className={`cross-card cross-${extra.category} ${inspectable ? "cursor-pointer" : ""}`}
@@ -221,6 +225,7 @@ export function CrossTrainingSection({
                     month: "short",
                     year: "numeric",
                   })}
+                  {startTime ? ` · ${startTime}` : ""}
                 </time>
                 <span className="cross-source">
                   {extra.source}

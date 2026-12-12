@@ -68,6 +68,7 @@ export function ActivityDetailDialog({
   onClose,
   shoes,
   assignedShoeId,
+  resolvedShoe,
   onAssignShoe,
 }: {
   target: DetailTarget | null;
@@ -79,6 +80,7 @@ export function ActivityDetailDialog({
   onClose: () => void;
   shoes?: Array<{ id: string; name: string }>;
   assignedShoeId?: string;
+  resolvedShoe?: { id: string; name: string };
   onAssignShoe?: (sessionId: string, shoeId: string) => void;
 }) {
   if (!target) return null;
@@ -283,7 +285,8 @@ export function ActivityDetailDialog({
               <Footprints className="size-3.5 text-primary" />
               <span className="text-muted-foreground">Zapatilla:</span>
               <strong className="text-foreground">
-                {shoes.find((s) => s.id === assignedShoeId)?.name ?? "Asignación automática"}
+                {shoes.find((s) => s.id === assignedShoeId)?.name ??
+                  (resolvedShoe ? `${resolvedShoe.name} (automática)` : "Asignación automática")}
               </strong>
             </div>
             <div className="flex items-center gap-1.5">
@@ -293,7 +296,9 @@ export function ActivityDetailDialog({
                 onChange={(e) => onAssignShoe(target.key, e.target.value)}
                 className="h-7 rounded border border-border bg-background px-2 text-xs text-foreground"
               >
-                <option value="">Selección automática</option>
+                <option value="">
+                  {resolvedShoe ? `Automática (${resolvedShoe.name})` : "Selección automática"}
+                </option>
                 {shoes.map((sh) => (
                   <option key={sh.id} value={sh.id}>
                     {sh.name}

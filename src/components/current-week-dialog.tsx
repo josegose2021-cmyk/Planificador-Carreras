@@ -3,6 +3,7 @@ import {
   Bike,
   CalendarDays,
   CheckCircle2,
+  Clock,
   Dumbbell,
   Footprints,
   Heart,
@@ -31,6 +32,7 @@ import {
   weekDays,
   weekLabels,
   zone,
+  type ActivityDetails,
   type CrossTraining,
   type MilestoneSpec,
   type Result,
@@ -55,6 +57,7 @@ export function CurrentWeekDialog({
   sessions,
   results,
   crossTrainings,
+  activityDetails = {},
   onInspectSession,
   onInspectPlanSession,
   onEditSession,
@@ -73,6 +76,7 @@ export function CurrentWeekDialog({
   sessions: Session[];
   results: Results;
   crossTrainings: CrossTraining[];
+  activityDetails?: ActivityDetails;
   onInspectSession: (session: Session, result: Result) => void;
   onInspectPlanSession?: (session: Session) => void;
   onEditSession: (session: Session) => void;
@@ -329,6 +333,12 @@ export function CurrentWeekDialog({
                         <span className="font-semibold capitalize text-muted-foreground">
                           {dateLabel}
                         </span>
+                        {complete && activityDetails[s.id]?.startTime && (
+                          <span className="inline-flex items-center gap-1 font-medium text-muted-foreground">
+                            <Clock className="size-3 text-primary" />
+                            {activityDetails[s.id]?.startTime}
+                          </span>
+                        )}
                         <span className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 font-semibold text-foreground">
                           {s.type === "Carrera Grupo" || s.type === "10K" ? (
                             <Zap className="size-2.5 text-[var(--zone-1)]" />
@@ -434,6 +444,14 @@ export function CurrentWeekDialog({
                         </div>
                       </div>
                     </div>
+                  ) : s.specialRace ? (
+                    typeof s.elevationGain === "number" &&
+                    s.elevationGain > 0 && (
+                      <div className="mt-2.5 flex items-center gap-1.5 border-t border-border/60 pt-2.5 text-xs font-semibold text-foreground">
+                        <Mountain className="size-3.5 text-primary" />
+                        <span>Desnivel: +{s.elevationGain} m</span>
+                      </div>
+                    )
                   ) : (
                     <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/60 pt-2.5 text-[11px] sm:grid-cols-4">
                       <div>
@@ -488,6 +506,9 @@ export function CurrentWeekDialog({
                         day: "numeric",
                         month: "short",
                       })}
+                      {activityDetails[entry.id]?.startTime
+                        ? ` · ${activityDetails[entry.id]?.startTime}`
+                        : ""}
                     </span>
                   </div>
                   <div className="flex items-center gap-3 text-[11px] text-muted-foreground">

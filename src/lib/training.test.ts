@@ -22,6 +22,8 @@ import {
   detectGarminRunType,
   runTypeHeadline,
   sessionBreakdown,
+  DEFAULT_SUB4_PROFILE,
+  generateTrainingPlan,
 } from "./training";
 describe("Plan exacto del maratón", () => {
   it("no sobrescribe una sesión editada a mano al sincronizar", () => {
@@ -340,5 +342,77 @@ describe("Plan exacto del maratón", () => {
       { "cross-act-1": incomingSummary },
     );
     expect(merged["cross-act-1"]?.route).toEqual(prev.route);
+  });
+});
+
+describe("plan personalizado de José (S5, S12 y S19 + hitos)", () => {
+  it("mantiene intacto el plan estándar cuando no se activa la variante jose-2027", () => {
+    const standard = generateTrainingPlan(DEFAULT_SUB4_PROFILE);
+    expect(standard.plan.find((s) => s.id === "w2-s4")?.date).toBe("2026-12-12");
+    expect(standard.plan.find((s) => s.id === "w2-s4")?.type).toBe("Tirada Larga");
+    expect(standard.plan.find((s) => s.id === "w2-s4")?.specialRace).toBeUndefined();
+    expect(standard.plan.find((s) => s.id === "w5-s3")?.km).toBe(9);
+    expect(standard.plan.find((s) => s.id === "w12-s3")?.date).toBe("2027-02-18");
+    expect(standard.plan.find((s) => s.id === "w19-s4")?.km).toBe(16);
+    expect(standard.milestones.find((m) => m.date === "2027-02-20")?.name).toBe(
+      "Trail Minitrail do Castelo 19K",
+    );
+  });
+
+  it("adapta las semanas 2, 5, 12 y 19 y los hitos de Cercedilla, San Silvestre, Quiroga y Mérida conservando el resto del plan", () => {
+    const josePlan = generateTrainingPlan(DEFAULT_SUB4_PROFILE, { planVariant: "jose-2027" });
+
+    // Semana 2: Trail Cercedilla el domingo 13 dic (+510 m, carrera especial)
+    const w2Race = josePlan.plan.find((s) => s.id === "w2-s4");
+    expect(w2Race).toMatchObject({
+      id: "w2-s4",
+      date: "2026-12-13",
+      type: "Trail",
+      goal: "Trail Cercedilla",
+      elevationGain: 510,
+      specialRace: true,
+    });
+
+    // Hitos actualizados
+    expect(josePlan.milestones.find((m) => m.date === "2026-12-31")?.name).toBe(
+      "San Silvestre Vallecana",
+    );
+    expect(josePlan.milestones.find((m) => m.date === "2027-02-20")?.name).toBe("Trail de Quiroga");
+    expect(josePlan.milestones.find((m) => m.date === "2027-04-10")?.name).toBe(
+      "Media Maratón de Mérida",
+    );
+
+    // Semana 5: suavizada + San Silvestre Vallecana el jueves 31 dic
+    const w5 = josePlan.plan.filter((s) => s.week === 5);
+    expect(w5.map((s) => [s.id, s.date, s.type, s.km])).toEqual([
+      ["w5-s1", "2026-12-28", "Carrera Grupo", 9],
+      ["w5-s2", "2026-12-30", "Activación", 6],
+      ["w5-s3", "2026-12-31", "10K", 10],
+      ["w5-s4", "2027-01-02", "Tirada Larga", 20],
+    ]);
+
+    // Semana 12: suavizada, descanso jueves y Trail de Quiroga el sábado 20 feb
+    const w12 = josePlan.plan.filter((s) => s.week === 12);
+    expect(w12.map((s) => [s.id, s.date, s.type, s.km])).toEqual([
+      ["w12-s1", "2027-02-15", "Carrera Suave", 8],
+      ["w12-s2", "2027-02-17", "Carrera Suave", 6],
+      ["w12-s4", "2027-02-20", "Trail", 19],
+    ]);
+
+    // Semana 19: suavizada, descanso jueves y MM Mérida el sábado 10 abr
+    const w19 = josePlan.plan.filter((s) => s.week === 19);
+    expect(w19.map((s) => [s.id, s.date, s.type, s.km])).toEqual([
+      ["w19-s1", "2027-04-05", "Carrera Grupo", 8],
+      ["w19-s2", "2027-04-07", "Activación", 6],
+      ["w19-s4", "2027-04-10", "Media", 21.1],
+    ]);
+
+    // El resto de semanas y geles no cambia
+    expect(josePlan.plan.find((s) => s.id === "w1-s1")?.km).toBe(8);
+    expect(josePlan.plan.find((s) => s.id === "w12-s4")?.gels).toBe(3);
+    expect(josePlan.plan.find((s) => s.id === "w19-s4")?.gels).toBe(2);
+    expect(sessionBreakdown(w19.find((s) => s.id === "w19-s4")!).targetPace).not.toContain(
+      "undefined",
+    );
   });
 });

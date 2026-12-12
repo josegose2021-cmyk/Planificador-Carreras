@@ -47,6 +47,7 @@ export interface ActivityCalendarProps {
   shoeAssignments: Record<string, string>;
   onAssignShoe: (sessionId: string, shoeId: string) => void;
   today: string;
+  joseMode?: boolean;
 }
 
 interface CalendarDayActivity {
@@ -54,6 +55,7 @@ interface CalendarDayActivity {
   kind: "run" | "trail" | "bike" | "gym" | "other";
   title: string;
   badgeLabel: string;
+  startTime?: string;
   km?: number;
   seconds: number;
   hr?: number;
@@ -77,6 +79,7 @@ export function ActivityCalendar({
   shoeAssignments,
   onAssignShoe,
   today,
+  joseMode = false,
 }: ActivityCalendarProps) {
   // Current view date (year and month)
   const [currentDate, setCurrentDate] = useState(() => {
@@ -128,10 +131,24 @@ export function ActivityCalendar({
       const isTrail =
         gType === "Trail running" ||
         gType === "Ultra trail" ||
+        s.type === "Trail" ||
         s.type === "TrailRun" ||
         /trail|monta[ñn]a/i.test(`${detail?.name ?? ""} ${s.goal}`);
 
-      const shoe = resolveShoeForSession(s.id, res.km, isTrail, shoes, shoeAssignments);
+      const shoe = resolveShoeForSession(
+        s.id,
+        Math.max(res.km, s.km),
+        isTrail,
+        shoes,
+        shoeAssignments,
+        {
+          date: s.date,
+          type: s.type,
+          goal: s.goal,
+          name: detail?.name,
+          joseMode,
+        },
+      );
       const paceStr = res.km > 0 && res.seconds > 0 ? pace(res.km, res.seconds) : undefined;
 
       addActivity(s.date, {
@@ -139,6 +156,7 @@ export function ActivityCalendar({
         kind: isTrail ? "trail" : "run",
         title: detail?.name ?? s.goal,
         badgeLabel: `${res.km.toFixed(1)} km`,
+        startTime: detail?.startTime || undefined,
         km: res.km,
         seconds: res.seconds,
         hr: res.hr > 0 ? res.hr : undefined,
@@ -169,6 +187,7 @@ export function ActivityCalendar({
         kind,
         title: activityDetails[extra.id]?.name ?? extra.type,
         badgeLabel,
+        startTime: activityDetails[extra.id]?.startTime || undefined,
         km: isBike ? extra.km : undefined,
         seconds: extra.seconds,
         hr: extra.hr > 0 ? extra.hr : undefined,
@@ -179,7 +198,16 @@ export function ActivityCalendar({
     }
 
     return map;
-  }, [sessions, results, crossTraining, activityDetails, garminRunTypes, shoes, shoeAssignments]);
+  }, [
+    sessions,
+    results,
+    crossTraining,
+    activityDetails,
+    garminRunTypes,
+    shoes,
+    shoeAssignments,
+    joseMode,
+  ]);
 
   // Map of planned marathon sessions by date
   const plannedSessionsByDate = useMemo(() => {
@@ -537,7 +565,11 @@ export function ActivityCalendar({
                       title={`Planificado: ${day.plannedSession?.goal}`}
                     >
                       <Target className="size-2.5 shrink-0" />
-                      <span className="truncate">Plan: {day.plannedSession?.km}k</span>
+                      <span className="truncate">
+                        {day.plannedSession?.specialRace
+                          ? day.plannedSession.goal
+                          : `Plan: ${day.plannedSession?.km}k`}
+                      </span>
                     </span>
                   )}
                 </div>
@@ -590,34 +622,52 @@ export function ActivityCalendar({
                     : "Pendiente"}
                 </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-muted-foreground pt-1">
-                <div>
-                  <span>Distancia objetivo:</span>{" "}
-                  <strong className="text-foreground">{selectedPlannedSession.km} km</strong>
+              {selectedPlannedSession.specialRace ? (
+                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground pt-1">
+                  <div>
+                    <span>Tipo:</span>{" "}
+                    <strong className="text-foreground">{selectedPlannedSession.type}</strong>
+                  </div>
+                  {typeof selectedPlannedSession.elevationGain === "number" &&
+                    selectedPlannedSession.elevationGain > 0 && (
+                      <div>
+                        <span>Desnivel:</span>{" "}
+                        <strong className="text-foreground">
+                          +{selectedPlannedSession.elevationGain} m
+                        </strong>
+                      </div>
+                    )}
                 </div>
-                <div>
-                  <span>Tipo:</span>{" "}
-                  <strong className="text-foreground">{selectedPlannedSession.type}</strong>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-muted-foreground pt-1">
+                  <div>
+                    <span>Distancia objetivo:</span>{" "}
+                    <strong className="text-foreground">{selectedPlannedSession.km} km</strong>
+                  </div>
+                  <div>
+                    <span>Tipo:</span>{" "}
+                    <strong className="text-foreground">{selectedPlannedSession.type}</strong>
+                  </div>
+                  <div>
+                    <span>Geles planificados:</span>{" "}
+                    <strong className="text-foreground">
+                      {selectedPlannedSession.gels ?? 0} geles
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Fase:</span>{" "}
+                    <strong className="text-foreground">
+                      {selectedPlannedSession.week <= 6
+                        ? "Base"
+                        : selectedPlannedSession.week <= 14
+                          ? "Construcción"
+                          : selectedPlannedSession.week <= 18
+                            ? "Pico"
+                            : "Tapering"}
+                    </strong>
+                  </div>
                 </div>
-                <div>
-                  <span>Geles planificados:</span>{" "}
-                  <strong className="text-foreground">
-                    {selectedPlannedSession.gels ?? 0} geles
-                  </strong>
-                </div>
-                <div>
-                  <span>Fase:</span>{" "}
-                  <strong className="text-foreground">
-                    {selectedPlannedSession.week <= 6
-                      ? "Base"
-                      : selectedPlannedSession.week <= 14
-                        ? "Construcción"
-                        : selectedPlannedSession.week <= 18
-                          ? "Pico"
-                          : "Tapering"}
-                  </strong>
-                </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -653,6 +703,12 @@ export function ActivityCalendar({
                         </span>
                       )}
                       <h4 className="font-bold text-foreground text-sm">{act.title}</h4>
+                      {act.startTime && (
+                        <span className="inline-flex items-center gap-1 rounded border border-border/60 bg-background/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          <Clock className="size-3 text-primary" />
+                          {act.startTime}
+                        </span>
+                      )}
                     </div>
 
                     {act.sessionId && selectedPlannedSession && act.km && (

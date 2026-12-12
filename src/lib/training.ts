@@ -42,6 +42,8 @@ export interface Session {
   km: number;
   goal: string;
   gels: number;
+  elevationGain?: number;
+  specialRace?: boolean;
   extra?: boolean;
 }
 export interface Result {
@@ -649,7 +651,169 @@ export function isDefaultExampleProfile(profile: RunnerProfile): boolean {
     days.join(",") === "0,2,3,5"
   );
 }
-export function generateTrainingPlan(rawProfile: RunnerProfile): GeneratedTrainingPlan {
+export type PlanVariant = "jose-2027";
+export const JOSE_MILESTONES: readonly MilestoneSpec[] = [
+  { date: "2026-12-13", name: "Trail de Cercedilla" },
+  { date: "2026-12-31", name: "San Silvestre Vallecana" },
+  { date: "2027-02-20", name: "Trail de Quiroga" },
+  { date: "2027-03-06", name: "La tirada más larga" },
+  { date: "2027-04-10", name: "Media Maratón de Mérida" },
+  { date: "2027-04-25", name: "Maratón de Madrid" },
+];
+
+export function applyJosePlanAdaptations(generated: GeneratedTrainingPlan): GeneratedTrainingPlan {
+  const nextPlan: Session[] = [];
+
+  for (const s of generated.plan) {
+    // Semana 2 (Dom 13 Dic): Trail Cercedilla (+510 m) como carrera especial
+    if (s.date === "2026-12-12" || s.id === "w2-s4") {
+      nextPlan.push({
+        ...s,
+        date: "2026-12-13",
+        type: "Trail",
+        goal: "Trail Cercedilla",
+        gels: 0,
+        elevationGain: 510,
+        specialRace: true,
+      });
+      continue;
+    }
+
+    // Semana 5 (28 Dic - 3 Ene): suavizar Lun/Mié/Sáb y fijar San Silvestre Vallecana el Jue 31 Dic
+    if (s.date === "2026-12-28" || s.id === "w5-s1") {
+      nextPlan.push({
+        ...s,
+        km: 9,
+        type: "Carrera Grupo",
+        goal: "Rodaje Z2 + cambios suaves (sin series fuertes)",
+      });
+      continue;
+    }
+    if (s.date === "2026-12-30" || s.id === "w5-s2") {
+      nextPlan.push({
+        ...s,
+        km: 6,
+        type: "Activación",
+        goal: "Trote suave Z1–Z2 + 4 progresivos",
+      });
+      continue;
+    }
+    if (s.date === "2026-12-31" || s.id === "w5-s3") {
+      nextPlan.push({
+        ...s,
+        date: "2026-12-31",
+        km: 10,
+        type: "10K",
+        goal: "San Silvestre Vallecana · Carrera 10K (Z4 / ritmo vivo)",
+      });
+      continue;
+    }
+    if (s.date === "2027-01-02" || s.id === "w5-s4") {
+      nextPlan.push({
+        ...s,
+        km: 20,
+        type: "Tirada Larga",
+        goal: "20 km suaves Z2 (134–145 ppm)",
+      });
+      continue;
+    }
+
+    // Semana 12 (15 - 21 Feb): suavizar Lun/Mié, descanso Jueves y Trail de Quiroga el Sáb 20 Feb
+    if (s.date === "2027-02-15" || s.id === "w12-s1") {
+      nextPlan.push({
+        ...s,
+        km: 8,
+        type: "Carrera Suave",
+        goal: "8 km Z1 (<134 ppm)",
+      });
+      continue;
+    }
+    if (s.date === "2027-02-17" || s.id === "w12-s2") {
+      nextPlan.push({
+        ...s,
+        km: 6,
+        type: "Carrera Suave",
+        goal: "6 km Z1 (<134 ppm)",
+      });
+      continue;
+    }
+    if (s.date === "2027-02-18" || s.id === "w12-s3") {
+      continue;
+    }
+    if (s.date === "2027-02-20" || s.id === "w12-s4") {
+      nextPlan.push({
+        ...s,
+        date: "2027-02-20",
+        km: 19,
+        type: "Trail",
+        goal: "Trail de Quiroga (19 km / +1.000 m) · Regular subidas y bajadas con paso corto",
+      });
+      continue;
+    }
+
+    // Semana 19 (5 - 11 Abr): suavizar Lun/Mié, descanso Jueves y MM Mérida el Sáb 10 Abr
+    if (s.date === "2027-04-05" || s.id === "w19-s1") {
+      nextPlan.push({
+        ...s,
+        km: 8,
+        type: "Carrera Grupo",
+        goal: "8 km suaves + 4 progresivos",
+      });
+      continue;
+    }
+    if (s.date === "2027-04-07" || s.id === "w19-s2") {
+      nextPlan.push({
+        ...s,
+        km: 6,
+        type: "Activación",
+        goal: "6 km cómodos a ritmo suave",
+      });
+      continue;
+    }
+    if (s.date === "2027-04-08" || s.id === "w19-s3") {
+      continue;
+    }
+    if (s.date === "2027-04-10" || s.id === "w19-s4") {
+      nextPlan.push({
+        ...s,
+        date: "2027-04-10",
+        km: 21.1,
+        type: "Media",
+        goal: "Media Maratón de Mérida (21,1 km) · Ensayo oficial a ritmo maratón (5:35–5:40/km)",
+      });
+      continue;
+    }
+
+    nextPlan.push(s);
+  }
+
+  // Asegurar que la San Silvestre Vallecana del 31 de diciembre exista aunque el usuario eligiera 3 días/semana
+  if (!nextPlan.some((s) => s.date === "2026-12-31")) {
+    nextPlan.push({
+      id: "w5-s3",
+      date: "2026-12-31",
+      week: 5,
+      type: "10K",
+      km: 10,
+      goal: "San Silvestre Vallecana · Carrera 10K (Z4 / ritmo vivo)",
+      gels: 0,
+    });
+    nextPlan.sort((a, b) => a.date.localeCompare(b.date));
+  } else {
+    nextPlan.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  return {
+    ...generated,
+    plan: nextPlan,
+    milestones: [...JOSE_MILESTONES],
+  };
+}
+
+export function generateTrainingPlan(
+  rawProfile: RunnerProfile,
+  options?: { planVariant?: PlanVariant },
+): GeneratedTrainingPlan {
   const totalWeeks = Math.max(8, Math.min(24, Math.round(rawProfile.totalWeeks || 21)));
   const sessionsPerWeek: SessionsPerWeek =
     rawProfile.sessionsPerWeek === 3 || rawProfile.sessionsPerWeek === 5
@@ -678,8 +842,11 @@ export function generateTrainingPlan(rawProfile: RunnerProfile): GeneratedTraini
   const hrZones = computeHrZones(thresholdHr);
   const targetShort = formatShortDuration(targetSeconds);
 
+  const finalize = (result: GeneratedTrainingPlan): GeneratedTrainingPlan =>
+    options?.planVariant === "jose-2027" ? applyJosePlanAdaptations(result) : result;
+
   if (isDefaultExampleProfile(profile)) {
-    return {
+    return finalize({
       profile,
       plan,
       weekLabels,
@@ -690,7 +857,7 @@ export function generateTrainingPlan(rawProfile: RunnerProfile): GeneratedTraini
       thresholdHr: THRESHOLD,
       paces,
       hrZones,
-    };
+    });
   }
 
   const startDate = computePlanStartDate(raceDate, totalWeeks);
@@ -876,7 +1043,7 @@ export function generateTrainingPlan(rawProfile: RunnerProfile): GeneratedTraini
   addUniqueMilestone(raceDate, profile.raceName?.trim() || `Maratón · Objetivo ${targetShort}`);
   generatedMilestones.sort((a, b) => a.date.localeCompare(b.date));
 
-  return {
+  return finalize({
     profile,
     plan: generatedSessions,
     weekLabels: generatedLabels,
@@ -887,7 +1054,7 @@ export function generateTrainingPlan(rawProfile: RunnerProfile): GeneratedTraini
     thresholdHr,
     paces,
     hrZones,
-  };
+  });
 }
 export interface IntervalsRawInterval {
   id?: number | string;
@@ -1658,7 +1825,7 @@ export function sessionBreakdown(
     structure = `${g}: esfuerzo vivo de ${session.km} km con calentamiento progresivo previo y control del pulso en Zona 4 de principio a fin.`;
   } else if (session.type === "Media") {
     targetZone = `Z3 · ${bounds.z3Min}–${bounds.z3Max} ppm`;
-    targetPace = `${paces.z3Range} min/km (ritmo media)`;
+    targetPace = `${paces.rmRange} min/km (ritmo media)`;
     estimatedTime = formatDurationRange(session.km, paces.rmLowSec - 15, paces.rmHighSec);
     structure = `${g}: carrera de media distancia (${session.km} km) a ritmo sostenido en Zona 3, entrando progresivamente en ritmo objetivo desde el km 3.`;
   } else if (/series|cambios de ritmo/i.test(gLower)) {

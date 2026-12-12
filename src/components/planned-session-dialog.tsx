@@ -199,48 +199,65 @@ function PlannedSessionForm({
         </DialogDescription>
       </DialogHeader>
 
-      <div
-        className="rounded-md border border-border/80 bg-background/60 p-3 text-xs"
-        data-testid="planned-session-live-preview"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-primary">
-          <span>{breakdown.phase}</span>
-          {breakdown.milestoneName && (
-            <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[9px] text-primary">
-              {breakdown.milestoneName}
-            </span>
-          )}
+      {session.specialRace ? (
+        <div
+          className="rounded-md border border-border/80 bg-background/60 p-3 text-xs"
+          data-testid="planned-session-live-preview"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-primary">
+            <span>Carrera especial</span>
+            {typeof session.elevationGain === "number" && session.elevationGain > 0 && (
+              <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">
+                Desnivel: +{session.elevationGain} m
+              </span>
+            )}
+          </div>
+          <p className="mt-1.5 text-xs font-medium text-foreground">{draftSession.goal}</p>
         </div>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-          {breakdown.structure}
-        </p>
-        <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/60 pt-2.5 text-[10px] sm:grid-cols-4">
-          <div>
-            <div className="text-[8px] uppercase tracking-wider text-muted-foreground">
-              Zona objetivo
-            </div>
-            <div className="mt-0.5 font-semibold text-foreground">{breakdown.targetZone}</div>
+      ) : (
+        <div
+          className="rounded-md border border-border/80 bg-background/60 p-3 text-xs"
+          data-testid="planned-session-live-preview"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-primary">
+            <span>{breakdown.phase}</span>
+            {breakdown.milestoneName && (
+              <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[9px] text-primary">
+                {breakdown.milestoneName}
+              </span>
+            )}
           </div>
-          <div>
-            <div className="text-[8px] uppercase tracking-wider text-muted-foreground">
-              Ritmo previsto
+          <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+            {breakdown.structure}
+          </p>
+          <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/60 pt-2.5 text-[10px] sm:grid-cols-4">
+            <div>
+              <div className="text-[8px] uppercase tracking-wider text-muted-foreground">
+                Zona objetivo
+              </div>
+              <div className="mt-0.5 font-semibold text-foreground">{breakdown.targetZone}</div>
             </div>
-            <div className="mt-0.5 font-semibold text-foreground">{breakdown.targetPace}</div>
-          </div>
-          <div>
-            <div className="text-[8px] uppercase tracking-wider text-muted-foreground">
-              Duración aprox.
+            <div>
+              <div className="text-[8px] uppercase tracking-wider text-muted-foreground">
+                Ritmo previsto
+              </div>
+              <div className="mt-0.5 font-semibold text-foreground">{breakdown.targetPace}</div>
             </div>
-            <div className="mt-0.5 font-semibold text-foreground">{breakdown.estimatedTime}</div>
-          </div>
-          <div>
-            <div className="text-[8px] uppercase tracking-wider text-muted-foreground">
-              Hidratación
+            <div>
+              <div className="text-[8px] uppercase tracking-wider text-muted-foreground">
+                Duración aprox.
+              </div>
+              <div className="mt-0.5 font-semibold text-foreground">{breakdown.estimatedTime}</div>
             </div>
-            <div className="mt-0.5 font-semibold text-foreground">{breakdown.hydration}</div>
+            <div>
+              <div className="text-[8px] uppercase tracking-wider text-muted-foreground">
+                Hidratación
+              </div>
+              <div className="mt-0.5 font-semibold text-foreground">{breakdown.hydration}</div>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <form onSubmit={handleSubmit} className="dialog-form">
         <fieldset>

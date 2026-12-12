@@ -74,4 +74,25 @@ describe("Edición de sesiones planificadas sin registrar", () => {
     ) as SessionPlanOverrides;
     expect(clearedOverrides["w1-s1"]).toBeUndefined();
   });
+
+  it("muestra Trail Cercedilla con +510 m y sin la caja genérica solo en la cuenta de José", () => {
+    localStorage.setItem("sub4-jose-plan", "1");
+    const Dashboard = Route.options.component;
+    if (!Dashboard) throw new Error("Missing dashboard component");
+
+    render(<Dashboard />);
+
+    const s2Button = screen.getAllByRole("button", { name: /^S2$/ })[0];
+    if (!s2Button) throw new Error("Missing S2 week button");
+    fireEvent.click(s2Button);
+
+    const preview = screen.getByTestId("session-plan-preview-w2-s4");
+    expect(preview).toHaveTextContent("Trail Cercedilla");
+    expect(preview).toHaveTextContent("Desnivel: +510 m");
+    expect(preview).not.toHaveTextContent("Zona objetivo");
+    expect(preview).not.toHaveTextContent("Duración aprox.");
+    expect(preview).not.toHaveTextContent("Ritmo previsto");
+    expect(preview).not.toHaveTextContent("Hidratación");
+    expect(preview).not.toHaveTextContent("Objetivo 20 km");
+  });
 });

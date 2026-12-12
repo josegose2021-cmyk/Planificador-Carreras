@@ -63,7 +63,13 @@ export function resolveMilestoneEntries(
     const fallback =
       exact ??
       sessions.find(
-        (s) => s.week === week && (s.type === "Maratón" || s.type === "Tirada Larga"),
+        (s) =>
+          s.week === week &&
+          (s.type === "Maratón" ||
+            s.type === "Media" ||
+            s.type === "Trail" ||
+            s.type === "10K" ||
+            s.type === "Tirada Larga"),
       ) ??
       null;
     const result = fallback ? results[fallback.id] : undefined;
@@ -210,7 +216,12 @@ export function MilestonesDialog({
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
                       <span className="capitalize">{formattedDate}</span>
                       <span>Semana {entry.week}</span>
-                      {session && <span>{num(session.km)} km objetivo</span>}
+                      {session &&
+                        (session.specialRace && session.elevationGain ? (
+                          <span>+{session.elevationGain} m desnivel</span>
+                        ) : (
+                          <span>{num(session.km)} km objetivo</span>
+                        ))}
                     </div>
                   </div>
 
@@ -340,6 +351,28 @@ export function MilestonesDialog({
                                 ))}
                               </div>
                             )}
+                          </div>
+                        ) : session.specialRace ? (
+                          <div className="grid grid-cols-2 gap-2.5 rounded-md border border-border/70 bg-background/40 p-3 sm:grid-cols-3">
+                            {typeof session.elevationGain === "number" &&
+                              session.elevationGain > 0 && (
+                                <div>
+                                  <div className="text-[10px] text-muted-foreground">Desnivel</div>
+                                  <div className="mt-0.5 text-sm font-semibold">
+                                    +{session.elevationGain} m
+                                  </div>
+                                </div>
+                              )}
+                            <div>
+                              <div className="text-[10px] text-muted-foreground">Tipo</div>
+                              <div className="mt-0.5 text-sm font-semibold">{session.type}</div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-muted-foreground">Estado</div>
+                              <div className="mt-0.5 text-sm font-semibold text-muted-foreground">
+                                {entry.isPast ? "Sin registro" : "Pendiente"}
+                              </div>
+                            </div>
                           </div>
                         ) : (
                           <div className="grid grid-cols-2 gap-2.5 rounded-md border border-border/70 bg-background/40 p-3 sm:grid-cols-3">

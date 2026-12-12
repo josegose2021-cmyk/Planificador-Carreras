@@ -1,9 +1,14 @@
 import { useState } from "react";
-import { Footprints, Settings, AlertTriangle, CheckCircle2, AlertCircle } from "lucide-react";
+import { Footprints, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { type Shoe, getShoeStatus } from "@/lib/shoes";
+import { type Shoe, getShoeStatus, computeShoeKilometers } from "@/lib/shoes";
 import { ShoesDialog } from "./shoes-dialog";
-import { type Session, type Results } from "@/lib/training";
+import {
+  type Session,
+  type Results,
+  type ActivityDetails,
+  type GarminRunTypeOverrides,
+} from "@/lib/training";
 
 export function ShoesCard({
   shoes,
@@ -11,40 +16,26 @@ export function ShoesCard({
   sessions,
   results,
   shoeAssignments,
+  joseMode = false,
+  activityDetails = {},
+  garminRunTypes = {},
 }: {
   shoes: Shoe[];
   onSaveShoes: (shoes: Shoe[]) => void;
   sessions: Session[];
   results: Results;
   shoeAssignments: Record<string, string>;
+  joseMode?: boolean;
+  activityDetails?: ActivityDetails;
+  garminRunTypes?: GarminRunTypeOverrides;
 }) {
   const [dialogOpen, setDialogOpen] = useState(false);
 
-  // Calculate km per shoe
-  const shoeKmMap = new Map<string, number>();
-  for (const s of sessions) {
-    const res = results[s.id];
-    if (!res || !res.completed || res.km <= 0) continue;
-    const assignedShoeId = shoeAssignments[s.id];
-    if (assignedShoeId) {
-      shoeKmMap.set(assignedShoeId, (shoeKmMap.get(assignedShoeId) ?? 0) + res.km);
-    } else {
-      // Auto-assign logic
-      const isTrail = s.type === "TrailRun" || /trail/i.test(`${s.goal} ${s.id}`);
-      let targetUsage = "daily";
-      if (isTrail) targetUsage = "trail";
-      else if (s.km >= 14 || res.km >= 14) targetUsage = "long";
-
-      const matchedShoe =
-        shoes.find((sh) => sh.usageType === targetUsage) ??
-        shoes.find((sh) => sh.usageType === "daily") ??
-        shoes[0];
-
-      if (matchedShoe) {
-        shoeKmMap.set(matchedShoe.id, (shoeKmMap.get(matchedShoe.id) ?? 0) + res.km);
-      }
-    }
-  }
+  const shoeKmMap = computeShoeKilometers(shoes, sessions, results, shoeAssignments, {
+    joseMode,
+    activityDetails,
+    garminRunTypes,
+  });
 
   return (
     <>

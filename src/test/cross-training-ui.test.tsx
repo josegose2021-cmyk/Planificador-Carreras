@@ -49,4 +49,43 @@ describe("Resumen semanal de CrossTrainingSection", () => {
     expect(values()).toEqual(["0sesiones", "1sesión · 20 km", "01:00:00"]);
     expect(screen.getByText("Bicicleta")).toBeInTheDocument();
   });
+
+  it("muestra la hora de inicio junto a la fecha cuando existe detalle", () => {
+    const extras = mergeCrossTraining([], [week1Gym]);
+
+    render(
+      <CrossTrainingSection
+        extras={extras}
+        today="2026-12-03"
+        onSave={vi.fn()}
+        activityDetails={{
+          "cross-w1-gym": {
+            activityId: "w1-gym",
+            name: "Fuerza",
+            startTime: "18:00",
+            deviceName: "Garmin",
+            distanceKm: 0,
+            movingSeconds: 3600,
+            elapsedSeconds: 3600,
+            avgHr: 0,
+            maxHr: 0,
+            avgCadence: 0,
+            maxCadence: 0,
+            elevationGain: 0,
+            elevationLoss: 0,
+            calories: 0,
+            trainingLoad: 0,
+            intensity: 0,
+            trimp: 0,
+            zones: [],
+            splits: [],
+            intervals: [],
+            route: [],
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/18:00/)).toBeInTheDocument();
+  });
 });
