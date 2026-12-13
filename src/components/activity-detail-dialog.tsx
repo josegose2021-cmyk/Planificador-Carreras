@@ -285,8 +285,9 @@ export function ActivityDetailDialog({
               <Footprints className="size-3.5 text-primary" />
               <span className="text-muted-foreground">Zapatilla:</span>
               <strong className="text-foreground">
-                {shoes.find((s) => s.id === assignedShoeId)?.name ??
-                  (resolvedShoe ? `${resolvedShoe.name} (automática)` : "Asignación automática")}
+                {assignedShoeId
+                  ? (shoes.find((s) => s.id === assignedShoeId)?.name ?? "Sin asignar")
+                  : "Sin asignar"}
               </strong>
             </div>
             <div className="flex items-center gap-1.5">
@@ -296,9 +297,7 @@ export function ActivityDetailDialog({
                 onChange={(e) => onAssignShoe(target.key, e.target.value)}
                 className="h-7 rounded border border-border bg-background px-2 text-xs text-foreground"
               >
-                <option value="">
-                  {resolvedShoe ? `Automática (${resolvedShoe.name})` : "Selección automática"}
-                </option>
+                <option value="">Seleccionar zapatilla</option>
                 {shoes.map((sh) => (
                   <option key={sh.id} value={sh.id}>
                     {sh.name}

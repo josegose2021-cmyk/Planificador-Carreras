@@ -12,6 +12,7 @@ import {
   generateTrainingPlan,
   plan,
   predictMarathonRiegel,
+  predictTargetTimeRiegel,
   zone,
   type RunnerProfile,
 } from "@/lib/training";
@@ -53,6 +54,16 @@ describe("Motor generador de planes personalizados", () => {
 
     const p400 = computeTrainingPaces(4 * 3600);
     expect(p400.rmRange).toBe("5:35–5:40");
+
+    // Media Maratón: 1h45m (6300s) -> ~4:59 min/km
+    const pHalf = computeTrainingPaces(6300, "half-marathon");
+    expect(pHalf.rmHighSec).toBe(Math.round(6300 / 21.0975));
+    expect(pHalf.rmRange).toBe("4:54–4:59");
+
+    // Riegel para Media Maratón desde 10K en 45:00 (2700s) -> ~1:39:05 (no ~3:27 de maratón)
+    const hmPred = predictTargetTimeRiegel(45 * 60, 10, "half-marathon");
+    expect(hmPred).toBeGreaterThan(5800);
+    expect(hmPred).toBeLessThan(6100);
   });
 
   it("reproduce exactamente el plan clásico Sub-4h con el perfil de ejemplo", () => {
@@ -239,6 +250,36 @@ describe("OnboardingWizard", () => {
     expect(arg?.intervalsKey).toBe("");
   });
 
+  it("calcula el tiempo sugerido y los ritmos de los pasos 2 y 3 según Media Maratón", () => {
+    render(<OnboardingWizard onComplete={vi.fn()} onLoadExample={vi.fn()} />);
+
+    // Paso 1: Elegir Media Maratón y nombre
+    fireEvent.click(screen.getByRole("button", { name: /Media Maratón/i }));
+    fireEvent.change(screen.getByPlaceholderText("Ej. Carlos"), { target: { value: "Laura" } });
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+
+    // Paso 2: Marca reciente 10K 45:00 -> Riegel debe predecir Media Maratón (~01:39:05)
+    fireEvent.change(screen.getByPlaceholderText("45:00"), { target: { value: "45:00" } });
+    const expectedHm = duration(predictTargetTimeRiegel(45 * 60, 10, "half-marathon"));
+    const badge = screen.getByTestId("riegel-suggestion-badge");
+    expect(badge).toHaveTextContent(expectedHm);
+    expect(badge).toHaveTextContent(
+      computeTrainingPaces(predictTargetTimeRiegel(45 * 60, 10, "half-marathon"), "half-marathon")
+        .rmRange,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Aplicar tiempo sugerido/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+
+    // Paso 3: Ritmos automáticos calculados con la distancia de Media Maratón (RMP)
+    const expectedPaces = computeTrainingPaces(
+      predictTargetTimeRiegel(45 * 60, 10, "half-marathon"),
+      "half-marathon",
+    );
+    expect(screen.getByText(/Ritmo Objetivo \(RMP\):/i)).toBeInTheDocument();
+    expect(screen.getByText(`${expectedPaces.rmRange} min/km`)).toBeInTheDocument();
+  });
+
   it("permite cargar el plan de ejemplo Sub-4h desde el acceso discreto", () => {
     const onLoadExample = vi.fn();
     render(<OnboardingWizard onComplete={vi.fn()} onLoadExample={onLoadExample} />);
@@ -279,5 +320,35 @@ describe("Cabecera del Dashboard y edición de Nombre del corredor", () => {
     expect(screen.getByTestId("hero-runner-name")).toHaveTextContent("Javier");
     const saved = JSON.parse(localStorage.getItem("sub4-profile") ?? "{}") as RunnerProfile;
     expect(saved.name).toBe("Javier");
+  });
+
+  it("muestra 21,097 km en la pantalla inicial cuando el objetivo es Media Maratón", () => {
+    if (!("ResizeObserver" in globalThis)) {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+    localStorage.clear();
+    const hmProfile: RunnerProfile = {
+      ...DEFAULT_SUB4_PROFILE,
+      name: "Lucía",
+      raceName: "Media de Madrid",
+      modality: "half-marathon",
+      targetTime: "01:45:00",
+      totalWeeks: 12,
+      isExamplePlan: false,
+    };
+    localStorage.setItem("sub4-profile", JSON.stringify(hmProfile));
+
+    const Dashboard = Route.options.component;
+    if (!Dashboard) throw new Error("Missing dashboard component");
+
+    render(<Dashboard />);
+
+    expect(screen.getByText("21,097 km")).toBeInTheDocument();
+    expect(screen.getByText(/LA MEDIA MARATÓN TE ESPERA EN/i)).toBeInTheDocument();
+    expect(screen.queryByText("42,195 km")).not.toBeInTheDocument();
   });
 });

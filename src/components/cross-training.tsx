@@ -190,6 +190,7 @@ export function CrossTrainingSection({
               ["all", "Todos"],
               ["gym", "Gimnasio"],
               ["bike", "Bici"],
+              ["other", "Otros"],
             ] as const
           ).map(([value, label]) => (
             <Button
@@ -339,6 +340,11 @@ function ExtraForm({
   onSave: (extra: CrossTraining) => void;
 }) {
   const [category, setCategory] = useState<CrossCategory>(extra?.category ?? "gym");
+  const [customName, setCustomName] = useState<string>(
+    extra?.category === "other"
+      ? (types[extra.type] ?? (extra.type === "Otro" ? "" : extra.type))
+      : "",
+  );
   const [error, setError] = useState("");
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -348,18 +354,24 @@ function ExtraForm({
       const seconds = parseDuration(String(data.get("time")));
       if (!isDate(date) || seconds <= 0)
         throw new Error("Revisa la fecha e introduce una duración mayor que cero.");
+      const resolvedCustomName =
+        category === "other"
+          ? customName.trim() || String(data.get("customName") ?? "").trim()
+          : "";
       onSave({
         id: extra?.id ?? `manual-cross-${crypto.randomUUID()}`,
         date,
         category,
         type:
-          category === extra?.category
-            ? extra.type
-            : category === "gym"
-              ? "Strength"
-              : category === "bike"
-                ? "Ride"
-                : "Otro",
+          category === "other"
+            ? resolvedCustomName || "Otro"
+            : category === extra?.category
+              ? extra.type
+              : category === "gym"
+                ? "Strength"
+                : category === "bike"
+                  ? "Ride"
+                  : "Otro",
         seconds,
         km: category === "bike" ? Number(data.get("km")) : 0,
         hr: Number(data.get("hr")),
@@ -397,6 +409,19 @@ function ExtraForm({
           })}
         </div>
         <div className="form-grid">
+          {category === "other" && (
+            <label style={{ gridColumn: "1 / -1" }}>
+              Nombre del entrenamiento
+              <input
+                type="text"
+                name="customName"
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                placeholder="Ej. Pádel, Natación, Senderismo, Yoga, Escalada..."
+                required
+              />
+            </label>
+          )}
           <label>
             Fecha
             <input type="date" name="date" defaultValue={extra?.date ?? today} required />

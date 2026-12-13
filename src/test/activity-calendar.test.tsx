@@ -215,4 +215,49 @@ describe("ActivityCalendar", () => {
     expect(screen.getByText("19:35")).toBeInTheDocument();
     expect(screen.getAllByText("Hoka 2025").length).toBeGreaterThan(0);
   });
+
+  it("muestra el campo de zapatilla inicialmente vacío ('Sin zapatilla') cuando no está asignada", () => {
+    const regularShoes: Shoe[] = [
+      { id: "shoe-1", name: "Clifton 10_2026", initialKm: 0, limitKm: 750, usageType: "daily" },
+    ];
+    const session: Session[] = [
+      {
+        id: "w1-s1",
+        week: 1,
+        date: "2026-11-30",
+        km: 8,
+        goal: "Rodaje",
+        type: "Carrera Grupo",
+        gels: 0,
+      },
+    ];
+    const results: Results = {
+      "w1-s1": {
+        completed: true,
+        km: 8,
+        seconds: 2400,
+        hr: 140,
+        cadence: 170,
+        zones: [0, 1200, 1200, 0, 0],
+        source: "Garmin",
+      },
+    };
+
+    render(
+      <ActivityCalendar
+        sessions={session}
+        results={results}
+        crossTraining={[]}
+        activityDetails={{}}
+        garminRunTypes={{}}
+        shoes={regularShoes}
+        shoeAssignments={{}}
+        onAssignShoe={vi.fn()}
+        today="2026-11-30"
+      />,
+    );
+
+    // Selected day is today (2026-11-30) by default, showing the running activity
+    expect(screen.getByText("Sin zapatilla")).toBeInTheDocument();
+  });
 });

@@ -88,4 +88,32 @@ describe("Resumen semanal de CrossTrainingSection", () => {
 
     expect(screen.getByText(/18:00/)).toBeInTheDocument();
   });
+
+  it("permite añadir un entrenamiento extra de categoría 'Otros' con nombre personalizado", () => {
+    const handleSave = vi.fn();
+    render(<CrossTrainingSection extras={[]} today="2026-12-03" onSave={handleSave} />);
+
+    // Click on "Añadir extra manual"
+    fireEvent.click(screen.getByRole("button", { name: /añadir extra manual/i }));
+
+    // Select category "Otro"
+    fireEvent.click(screen.getByRole("button", { name: "Otro" }));
+
+    // Input custom name and duration
+    const nameInput = screen.getByPlaceholderText(/pádel, natación/i);
+    expect(nameInput).toBeInTheDocument();
+    fireEvent.change(nameInput, { target: { value: "Pádel" } });
+
+    const timeInput = screen.getByPlaceholderText("HH:MM:SS");
+    fireEvent.change(timeInput, { target: { value: "01:30:00" } });
+
+    // Submit form
+    fireEvent.click(screen.getByRole("button", { name: /guardar extra/i }));
+
+    expect(handleSave).toHaveBeenCalledTimes(1);
+    const saved = handleSave.mock.calls[0][0];
+    expect(saved.category).toBe("other");
+    expect(saved.type).toBe("Pádel");
+    expect(saved.seconds).toBe(5400);
+  });
 });

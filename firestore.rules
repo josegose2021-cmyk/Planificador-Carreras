@@ -79,6 +79,24 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCustomMilestones(items) {
+      return items is list &&
+        items.size() <= 20 &&
+        (
+          items.size() == 0 ||
+          (
+            items[0] is map &&
+            items[0].keys().hasAll(['id', 'name', 'date', 'distanceKm', 'priority']) &&
+            items[0].keys().hasOnly(['id', 'name', 'date', 'distanceKm', 'priority']) &&
+            items[0].id is string && items[0].id.size() >= 1 && items[0].id.size() <= 128 &&
+            items[0].name is string && items[0].name.size() >= 1 && items[0].name.size() <= 120 &&
+            isIsoDate(items[0].date) &&
+            items[0].distanceKm is number && items[0].distanceKm > 0 && items[0].distanceKm <= 500 &&
+            items[0].priority in ['B', 'C']
+          )
+        );
+    }
+
     function isValidRunnerProfile(data) {
       return data.keys().hasAll([
           'ownerId', 'profileId', 'name', 'raceName', 'raceDate', 'experience',
@@ -86,7 +104,8 @@ service cloud.firestore {
           'sessionsPerWeek', 'trainingDays', 'isExamplePlan', 'profileCreatedAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'ownerId', 'profileId', 'name', 'raceName', 'raceDate', 'experience',
+          'ownerId', 'profileId', 'name', 'raceName', 'raceDate', 'modality',
+          'elevationGain', 'age', 'customMilestones', 'experience',
           'recentDistance', 'recentTime', 'targetTime', 'thresholdHr', 'totalWeeks',
           'sessionsPerWeek', 'trainingDays', 'isExamplePlan', 'profileCreatedAt', 'updatedAt'
         ]) &&
@@ -95,6 +114,10 @@ service cloud.firestore {
         data.name is string && data.name.size() <= 80 &&
         data.raceName is string && data.raceName.size() <= 120 &&
         isIsoDate(data.raceDate) &&
+        (!('modality' in data) || data.modality in ['half-marathon', 'marathon', 'long-trail']) &&
+        (!('elevationGain' in data) || (data.elevationGain is number && data.elevationGain >= 0 && data.elevationGain <= 20000)) &&
+        (!('age' in data) || (data.age is number && data.age >= 15 && data.age <= 90)) &&
+        (!('customMilestones' in data) || isValidCustomMilestones(data.customMilestones)) &&
         data.experience in ['beginner', 'intermediate', 'experienced'] &&
         data.recentDistance in ['', '10k', 'hm'] &&
         data.recentTime is string && data.recentTime.size() <= 16 &&
@@ -324,9 +347,9 @@ service cloud.firestore {
           incoming().profileId == existing().profileId &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'raceName', 'raceDate', 'experience', 'recentDistance',
-            'recentTime', 'targetTime', 'thresholdHr', 'totalWeeks', 'sessionsPerWeek',
-            'trainingDays', 'isExamplePlan', 'profileCreatedAt', 'updatedAt'
+            'name', 'raceName', 'raceDate', 'modality', 'elevationGain', 'age', 'customMilestones',
+            'experience', 'recentDistance', 'recentTime', 'targetTime', 'thresholdHr', 'totalWeeks',
+            'sessionsPerWeek', 'trainingDays', 'isExamplePlan', 'profileCreatedAt', 'updatedAt'
           ]);
         allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
       }

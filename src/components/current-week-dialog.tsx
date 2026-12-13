@@ -38,6 +38,7 @@ import {
   type Result,
   type Results,
   type Session,
+  type TargetModality,
 } from "@/lib/training";
 
 const num = (value: number, digits = 1) =>
@@ -68,6 +69,8 @@ export function CurrentWeekDialog({
   targetSeconds = 14400,
   weekLabelsMap = weekLabels,
   milestonesList = milestones,
+  modality,
+  elevationGain,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -87,6 +90,8 @@ export function CurrentWeekDialog({
   targetSeconds?: number;
   weekLabelsMap?: Record<number, string>;
   milestonesList?: readonly MilestoneSpec[];
+  modality?: TargetModality;
+  elevationGain?: number;
 }) {
   const weekSessions = sessions
     .filter((s) => s.week === actualWeek)
@@ -309,6 +314,8 @@ export function CurrentWeekDialog({
                 thresholdHr,
                 targetSeconds,
                 milestones: milestonesList,
+                modality,
+                elevationGain,
               });
               const dateLabel = new Date(`${s.date}T12:00:00`).toLocaleDateString("es", {
                 weekday: "long",

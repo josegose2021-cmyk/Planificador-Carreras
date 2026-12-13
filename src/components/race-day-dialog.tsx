@@ -18,24 +18,31 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+import type { TargetModality } from "@/lib/training";
+
 export function RaceDayDialog({
   open,
   onOpenChange,
   defaultTargetTime = "04:00:00",
+  modality = "marathon",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultTargetTime?: string;
+  modality?: TargetModality;
 }) {
+  const isHalf = modality === "half-marathon";
+  const isTrail = modality === "long-trail";
   const [targetTimeStr, setTargetTimeStr] = useState(defaultTargetTime);
   const [strategy, setStrategy] = useState<"constant" | "negative">("constant");
-  const [gelCount, setGelCount] = useState<number>(5);
+  const [gelCount, setGelCount] = useState<number>(isHalf ? 2 : 5);
 
   useEffect(() => {
     if (open && defaultTargetTime) {
       setTargetTimeStr(defaultTargetTime);
+      setGelCount(isHalf ? 2 : 5);
     }
-  }, [open, defaultTargetTime]);
+  }, [open, defaultTargetTime, isHalf]);
 
   // Parse targetTimeStr (HH:MM:SS or MM:SS) to total seconds
   const parseSeconds = (str: string): number => {
@@ -46,7 +53,7 @@ export function RaceDayDialog({
     if (parts.length === 2) {
       return parts[0] * 60 + parts[1];
     }
-    return 14400; // 4 hours default
+    return isHalf ? 6300 : isTrail ? 18000 : 14400;
   };
 
   const formatTime = (totalSec: number): string => {
@@ -66,33 +73,34 @@ export function RaceDayDialog({
   };
 
   const totalSec = parseSeconds(targetTimeStr);
-  const totalKm = 42.195;
+  const totalKm = isHalf ? 21.0975 : 42.195;
   const basePaceSec = totalSec / totalKm;
 
   // Split distances in km
-  const splitDistances = [5, 10, 15, 21.097, 25, 30, 35, 40, 42.195];
+  const splitDistances = isHalf
+    ? [5, 10, 15, 20, 21.0975]
+    : [5, 10, 15, 21.097, 25, 30, 35, 40, 42.195];
+
+  const halfSplitKm = isHalf ? 10.5 : 21.097;
 
   const splits = splitDistances.map((km) => {
     let paceMultiplier = 1;
     if (strategy === "negative") {
       // First half slightly slower (+1%), second half slightly faster (-1.5%)
-      if (km <= 21.097) {
+      if (km <= halfSplitKm) {
         paceMultiplier = 1.01;
       } else {
         paceMultiplier = 0.985;
       }
     }
-    // Calculate cumulative time for this split distance
-    // For simplicity with negative split, integrate pace across km
     let splitSec = 0;
     if (strategy === "negative") {
-      // Approximate split time with pacing adjustment
-      const firstHalfSec = 21.097 * basePaceSec * 1.01;
-      if (km <= 21.097) {
+      const firstHalfSec = halfSplitKm * basePaceSec * 1.01;
+      if (km <= halfSplitKm) {
         splitSec = km * basePaceSec * 1.01;
       } else {
-        const secondHalfDist = km - 21.097;
-        const secondHalfBasePace = (totalSec - firstHalfSec) / (42.195 - 21.097);
+        const secondHalfDist = km - halfSplitKm;
+        const secondHalfBasePace = (totalSec - firstHalfSec) / (totalKm - halfSplitKm);
         splitSec = firstHalfSec + secondHalfDist * secondHalfBasePace;
       }
     } else {
@@ -101,14 +109,19 @@ export function RaceDayDialog({
 
     const currentPace =
       strategy === "negative"
-        ? km <= 21.097
+        ? km <= halfSplitKm
           ? basePaceSec * 1.01
           : basePaceSec * 0.985
         : basePaceSec;
 
     return {
       km,
-      label: km === 21.097 ? "Media Maratón (21.1k)" : km === 42.195 ? "Meta (42.2k)" : `${km}K`,
+      label:
+        km >= totalKm - 0.1
+          ? `Meta (${isHalf ? "21.1k" : "42.2k"})`
+          : km === 21.097
+            ? "Media Maratón (21.1k)"
+            : `${km}K`,
       timeStr: formatTime(splitSec),
       paceStr: formatPace(currentPace),
     };
@@ -116,9 +129,11 @@ export function RaceDayDialog({
 
   // Gels plan calculation
   const gelsList = Array.from({ length: gelCount }, (_, i) => {
-    // Distribute gels between km 8 and km 38
-    const intervalKm = 30 / (gelCount + 1);
-    const km = Math.round((8 + (i + 1) * intervalKm) * 10) / 10;
+    const startKm = isHalf ? 5 : 8;
+    const endKm = isHalf ? 18 : 38;
+    const span = Math.max(5, endKm - startKm);
+    const intervalKm = span / (gelCount + 1);
+    const km = Math.round((startKm + (i + 1) * intervalKm) * 10) / 10;
     const estSec = km * basePaceSec;
     return {
       index: i + 1,
@@ -137,7 +152,11 @@ export function RaceDayDialog({
               ESTRATEGIA DÍA D
             </span>
             <span className="rounded border border-border bg-secondary/50 px-2 py-0.5 text-muted-foreground">
-              PLANIFICACIÓN DE MARATÓN
+              {isHalf
+                ? "PLANIFICACIÓN MEDIA MARATÓN"
+                : isTrail
+                  ? "PLANIFICACIÓN TRAIL / ULTRA"
+                  : "PLANIFICACIÓN DE MARATÓN"}
             </span>
           </div>
           <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
@@ -145,7 +164,7 @@ export function RaceDayDialog({
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
             Simula tus tiempos de paso cada 5 km y tu plan de geles e hidratación para clavar tu
-            objetivo de maratón.
+            objetivo de {isHalf ? "media maratón" : isTrail ? "trail" : "maratón"}.
           </DialogDescription>
         </DialogHeader>
 

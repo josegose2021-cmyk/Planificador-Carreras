@@ -135,20 +135,19 @@ export function ActivityCalendar({
         s.type === "TrailRun" ||
         /trail|monta[ñn]a/i.test(`${detail?.name ?? ""} ${s.goal}`);
 
-      const shoe = resolveShoeForSession(
-        s.id,
-        Math.max(res.km, s.km),
-        isTrail,
-        shoes,
-        shoeAssignments,
-        {
-          date: s.date,
-          type: s.type,
-          goal: s.goal,
-          name: detail?.name,
-          joseMode,
-        },
-      );
+      const assignedId = shoeAssignments[s.id];
+      const assignedShoe = assignedId ? shoes.find((sh) => sh.id === assignedId) : undefined;
+      const shoe =
+        assignedShoe ??
+        (joseMode
+          ? resolveShoeForSession(s.id, Math.max(res.km, s.km), isTrail, shoes, shoeAssignments, {
+              date: s.date,
+              type: s.type,
+              goal: s.goal,
+              name: detail?.name,
+              joseMode: true,
+            })
+          : undefined);
       const paceStr = res.km > 0 && res.seconds > 0 ? pace(res.km, res.seconds) : undefined;
 
       addActivity(s.date, {

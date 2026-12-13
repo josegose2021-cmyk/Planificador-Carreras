@@ -521,6 +521,20 @@
           "minLength": 10,
           "maxLength": 10
         },
+        "modality": {
+          "type": "string",
+          "enum": ["half-marathon", "marathon", "long-trail"]
+        },
+        "elevationGain": {
+          "type": "number"
+        },
+        "age": {
+          "type": "number"
+        },
+        "customMilestones": {
+          "type": "array",
+          "description": "Custom preparatory milestones or races configured by the runner."
+        },
         "experience": {
           "type": "string",
           "enum": ["beginner", "intermediate", "experienced"]

@@ -16,6 +16,7 @@ import {
   type MilestoneSpec,
   type Session,
   type SessionType,
+  type TargetModality,
 } from "@/lib/training";
 
 const num = (n: number) => n.toLocaleString("es", { maximumFractionDigits: 2 });
@@ -43,6 +44,8 @@ export function PlannedSessionDialog({
   thresholdHr,
   targetSeconds,
   milestonesList,
+  modality,
+  elevationGain,
   onClose,
   onSave,
   onRestoreOriginal,
@@ -55,6 +58,8 @@ export function PlannedSessionDialog({
   thresholdHr: number;
   targetSeconds: number;
   milestonesList: readonly MilestoneSpec[];
+  modality?: TargetModality;
+  elevationGain?: number;
   onClose: () => void;
   onSave: (patch: PlannedSessionPatch) => void;
   onRestoreOriginal: () => void;
@@ -78,6 +83,8 @@ export function PlannedSessionDialog({
             thresholdHr={thresholdHr}
             targetSeconds={targetSeconds}
             milestonesList={milestonesList}
+            modality={modality}
+            elevationGain={elevationGain}
             onSave={onSave}
             onRestoreOriginal={onRestoreOriginal}
             onSwitchToRegister={onSwitchToRegister}
@@ -96,6 +103,8 @@ function PlannedSessionForm({
   thresholdHr,
   targetSeconds,
   milestonesList,
+  modality,
+  elevationGain,
   onSave,
   onRestoreOriginal,
   onSwitchToRegister,
@@ -107,6 +116,8 @@ function PlannedSessionForm({
   thresholdHr: number;
   targetSeconds: number;
   milestonesList: readonly MilestoneSpec[];
+  modality?: TargetModality;
+  elevationGain?: number;
   onSave: (patch: PlannedSessionPatch) => void;
   onRestoreOriginal: () => void;
   onSwitchToRegister: () => void;
@@ -146,8 +157,19 @@ function PlannedSessionForm({
         thresholdHr,
         targetSeconds,
         milestones: milestonesList,
+        modality,
+        elevationGain,
       }),
-    [draftSession, totalWeeks, weekLabelsMap, thresholdHr, targetSeconds, milestonesList],
+    [
+      draftSession,
+      totalWeeks,
+      weekLabelsMap,
+      thresholdHr,
+      targetSeconds,
+      milestonesList,
+      modality,
+      elevationGain,
+    ],
   );
 
   const hasChangesVsOriginal =

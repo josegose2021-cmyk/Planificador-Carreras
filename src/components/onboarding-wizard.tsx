@@ -34,6 +34,7 @@ import {
   parseDuration,
   parseFlexibleDuration,
   predictMarathonRiegel,
+  predictTargetTimeRiegel,
   THRESHOLD,
   type CustomMilestone,
   type ExperienceLevel,
@@ -195,7 +196,14 @@ export function OnboardingWizard({
   const [recentTime, setRecentTime] = useState(initialProfile?.recentTime ?? "");
   const [appliedRiegel, setAppliedRiegel] = useState(false);
 
-  const [targetTime, setTargetTime] = useState(initialProfile?.targetTime ?? "04:00:00");
+  const [targetTime, setTargetTime] = useState(
+    initialProfile?.targetTime ??
+      (initialProfile?.modality === "half-marathon"
+        ? "01:45:00"
+        : initialProfile?.modality === "long-trail"
+          ? "05:00:00"
+          : "04:00:00"),
+  );
   const [thresholdHr, setThresholdHr] = useState(String(initialProfile?.thresholdHr ?? THRESHOLD));
   const [totalWeeks, setTotalWeeks] = useState(initialProfile?.totalWeeks ?? 21);
   const [sessionsPerWeek, setSessionsPerWeek] = useState<SessionsPerWeek>(
@@ -224,19 +232,17 @@ export function OnboardingWizard({
     try {
       const secs = parseFlexibleDuration(recentTime);
       const distKm = recentDistance === "10k" ? 10 : 21.0975;
-      const predictedSec = predictMarathonRiegel(secs, distKm);
-      if (!predictedSec) return null;
-      const factor = modality === "half-marathon" ? 0.48 : modality === "long-trail" ? 1.08 : 1.0;
-      const adjustedSec = Math.round(predictedSec * factor);
+      const predictedSec = predictTargetTimeRiegel(secs, distKm, modality, elevationGain);
+      if (!predictedSec || predictedSec <= 0) return null;
       return {
-        seconds: adjustedSec,
-        formatted: duration(adjustedSec),
-        paceRange: computeTrainingPaces(adjustedSec).rmRange,
+        seconds: predictedSec,
+        formatted: duration(predictedSec),
+        paceRange: computeTrainingPaces(predictedSec, modality, elevationGain).rmRange,
       };
     } catch {
       return null;
     }
-  }, [recentTime, recentDistance, modality]);
+  }, [recentTime, recentDistance, modality, elevationGain]);
 
   const parsedTargetSeconds = useMemo(() => {
     try {
@@ -253,9 +259,15 @@ export function OnboardingWizard({
     return Math.round(val);
   }, [thresholdHr]);
 
+  const defaultTargetSeconds = useMemo(
+    () => (modality === "half-marathon" ? 6300 : modality === "long-trail" ? 18000 : 14400),
+    [modality],
+  );
+
   const livePaces = useMemo(
-    () => computeTrainingPaces(parsedTargetSeconds ?? 14400),
-    [parsedTargetSeconds],
+    () =>
+      computeTrainingPaces(parsedTargetSeconds ?? defaultTargetSeconds, modality, elevationGain),
+    [parsedTargetSeconds, defaultTargetSeconds, modality, elevationGain],
   );
   const liveZones = useMemo(
     () => computeHrZones(numericThreshold ?? THRESHOLD),
@@ -276,7 +288,13 @@ export function OnboardingWizard({
       age,
       experience,
       ...(recentTime.trim() ? { recentDistance, recentTime: recentTime.trim() } : {}),
-      targetTime: parsedTargetSeconds ? duration(parsedTargetSeconds) : "04:00:00",
+      targetTime: parsedTargetSeconds
+        ? duration(parsedTargetSeconds)
+        : modality === "half-marathon"
+          ? "01:45:00"
+          : modality === "long-trail"
+            ? "05:00:00"
+            : "04:00:00",
       thresholdHr: numericThreshold ?? THRESHOLD,
       totalWeeks,
       sessionsPerWeek,
@@ -426,7 +444,11 @@ export function OnboardingWizard({
             <Activity />
           </span>
           <span>
-            MARATÓN
+            {modality === "half-marathon"
+              ? "MEDIA MARATÓN"
+              : modality === "long-trail"
+                ? "TRAIL LARGO"
+                : "MARATÓN"}
             <b>PLAN PERSONAL</b>
             <small>CONFIGURACIÓN INICIAL</small>
           </span>
@@ -479,7 +501,15 @@ export function OnboardingWizard({
             className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Diseña tu plan de <span className="text-primary">Maratón</span> a medida
+            Diseña tu plan de{" "}
+            <span className="text-primary">
+              {modality === "half-marathon"
+                ? "Media Maratón"
+                : modality === "long-trail"
+                  ? "Trail Largo"
+                  : "Maratón"}
+            </span>{" "}
+            a medida
           </h1>
           <p className="text-xs leading-relaxed text-muted-foreground">
             Adaptamos ritmos, zonas cardíacas, pico de kilómetros y tapering según tu nivel,
@@ -558,6 +588,20 @@ export function OnboardingWizard({
                           setTotalWeeks(opt.defaultWeeks);
                           setSessionsPerWeek(opt.defaultSessions);
                           setTrainingDays(DEFAULT_TRAINING_DAYS[opt.defaultSessions]);
+                          if (
+                            !initialProfile ||
+                            targetTime === "04:00:00" ||
+                            targetTime === "01:45:00" ||
+                            targetTime === "05:00:00"
+                          ) {
+                            setTargetTime(
+                              opt.id === "half-marathon"
+                                ? "01:45:00"
+                                : opt.id === "long-trail"
+                                  ? "05:00:00"
+                                  : "04:00:00",
+                            );
+                          }
                         }}
                         className={`flex flex-col items-start justify-between rounded-md border p-3.5 text-left transition-colors ${
                           selected
@@ -648,7 +692,12 @@ export function OnboardingWizard({
             <div className="space-y-6">
               <div className="space-y-2.5">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Experiencia en maratón
+                  Experiencia en{" "}
+                  {modality === "half-marathon"
+                    ? "Media Maratón"
+                    : modality === "long-trail"
+                      ? "Trail / Ultra"
+                      : "Maratón"}
                 </span>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                   {EXPERIENCE_OPTIONS.map((opt) => {
@@ -687,7 +736,13 @@ export function OnboardingWizard({
                       Mejor marca reciente (opcional)
                     </div>
                     <p className="text-[11px] text-muted-foreground">
-                      Calculamos tu tiempo objetivo realista en maratón con la fórmula de Riegel.
+                      Calculamos tu tiempo objetivo estimado para{" "}
+                      {modality === "half-marathon"
+                        ? "Media Maratón"
+                        : modality === "long-trail"
+                          ? "Trail Largo"
+                          : "Maratón"}{" "}
+                      con la fórmula de Riegel.
                     </p>
                   </div>
                   <div className="flex items-center gap-1 rounded-md border border-border bg-background/60 p-1">
@@ -743,13 +798,19 @@ export function OnboardingWizard({
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-1.5 text-[11px] font-bold text-primary">
                         <Sparkles className="size-3.5" />
-                        Tiempo objetivo sugerido (Riegel):{" "}
+                        Tiempo objetivo sugerido:{" "}
                         <span className="tabular-nums text-foreground">
                           {riegelPrediction.formatted}
                         </span>
                       </div>
                       <div className="text-[11px] text-muted-foreground">
-                        Ritmo maratón estimado: {riegelPrediction.paceRange} min/km
+                        Ritmo estimado (
+                        {modality === "half-marathon"
+                          ? "Media"
+                          : modality === "long-trail"
+                            ? "Trail/Z2"
+                            : "Maratón"}
+                        ): {riegelPrediction.paceRange} min/km
                       </div>
                     </div>
                     <Button
@@ -774,9 +835,21 @@ export function OnboardingWizard({
           {step === 3 && (
             <div className="dialog-form space-y-5">
               <div className="space-y-2">
-                <span className="text-xs text-muted-foreground">Presets rápidos</span>
+                <span className="text-xs text-muted-foreground">
+                  Presets rápidos de{" "}
+                  {modality === "half-marathon"
+                    ? "Media Maratón"
+                    : modality === "long-trail"
+                      ? "Trail / Ultra"
+                      : "Maratón"}
+                </span>
                 <div className="flex flex-wrap gap-2">
-                  {TARGET_PRESETS.map((preset) => {
+                  {(modality === "half-marathon"
+                    ? ["1:35:00", "1:45:00", "1:55:00", "2:05:00"]
+                    : modality === "long-trail"
+                      ? ["4:30:00", "5:00:00", "5:30:00", "6:00:00"]
+                      : ["3:30:00", "3:45:00", "4:00:00", "4:15:00"]
+                  ).map((preset) => {
                     const active = targetTime === preset || targetTime === `0${preset}`;
                     return (
                       <Button
@@ -798,11 +871,17 @@ export function OnboardingWizard({
 
               <div className="form-grid">
                 <label>
-                  Tiempo objetivo (HH:MM:SS)
+                  Tiempo objetivo en{" "}
+                  {modality === "half-marathon"
+                    ? "Media Maratón"
+                    : modality === "long-trail"
+                      ? "Trail / Ultra"
+                      : "Maratón"}{" "}
+                  (HH:MM:SS)
                   <input
                     name="targetTime"
                     type="text"
-                    placeholder="04:00:00"
+                    placeholder={modality === "half-marathon" ? "01:45:00" : "04:00:00"}
                     value={targetTime}
                     onChange={(e) => {
                       setTargetTime(e.target.value);
@@ -868,7 +947,15 @@ export function OnboardingWizard({
                   </div>
                   <div className="space-y-1 text-xs tabular-nums">
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Ritmo Objetivo (RM):</span>
+                      <span className="text-muted-foreground">
+                        Ritmo Objetivo (
+                        {modality === "half-marathon"
+                          ? "RMP"
+                          : modality === "long-trail"
+                            ? "Z2 / Trail"
+                            : "RM"}
+                        ):
+                      </span>
                       <strong className="text-foreground">{livePaces.rmRange} min/km</strong>
                     </div>
                     <div className="flex justify-between">
@@ -957,7 +1044,11 @@ export function OnboardingWizard({
                 </div>
                 <div>
                   <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                    Día del Maratón
+                    {modality === "half-marathon"
+                      ? "Día de la Media Maratón"
+                      : modality === "long-trail"
+                        ? "Día del Trail / Ultra"
+                        : "Día del Maratón"}
                   </div>
                   <div className="mt-1 flex items-center gap-2 text-base font-bold text-primary">
                     <Flag className="size-4" />
@@ -965,9 +1056,13 @@ export function OnboardingWizard({
                   </div>
                 </div>
                 <p className="text-[11px] leading-relaxed text-muted-foreground sm:col-span-2">
-                  {totalWeeks < 21
-                    ? `Al elegir ${totalWeeks} semanas comprimimos proporcionalmente la fase inicial de base y mantenemos intactas las semanas clave de pico (${experience === "beginner" ? "28–30 km" : "32 km"}), descarga y las 3 semanas finales de tapering.`
-                    : "Plan completo con fase de base, construcción con bloques a ritmo maratón, descargas cada 3–4 semanas, pico de volumen y 3 semanas de tapering."}
+                  {modality === "half-marathon"
+                    ? `Plan específico de ${totalWeeks} semanas para 21.1K con progresión hacia tu ritmo objetivo, series de umbral, pico de ${experience === "beginner" ? "16–17 km" : "18–19 km"} y tapering final.`
+                    : modality === "long-trail"
+                      ? `Plan de ${totalWeeks} semanas para Trail / Ultra con tiradas progresivas por duración y Z2, trabajo específico de cuesta/desnivel (+${elevationGain} m D+) y descarga final.`
+                      : totalWeeks < 21
+                        ? `Al elegir ${totalWeeks} semanas comprimimos proporcionalmente la fase inicial de base y mantenemos intactas las semanas clave de pico (${experience === "beginner" ? "28–30 km" : "32 km"}), descarga y las 3 semanas finales de tapering.`
+                        : "Plan completo con fase de base, construcción con bloques a ritmo maratón, descargas cada 3–4 semanas, pico de volumen y 3 semanas de tapering."}
                 </p>
               </div>
             </div>

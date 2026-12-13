@@ -113,6 +113,7 @@ import {
   type ActivityDetails,
   type MilestoneSpec,
   type RunnerProfile,
+  type TargetModality,
   zone,
   duration,
   distanceStatus,
@@ -370,12 +371,38 @@ function Index() {
           typeof parsed.raceDate === "string" &&
           isDate(parsed.raceDate)
         ) {
+          const parsedModality =
+            parsed.modality === "half-marathon" ||
+            parsed.modality === "marathon" ||
+            parsed.modality === "long-trail"
+              ? parsed.modality
+              : undefined;
+          const parsedMilestones = Array.isArray(parsed.customMilestones)
+            ? parsed.customMilestones.filter(
+                (m) =>
+                  m &&
+                  typeof m.id === "string" &&
+                  typeof m.name === "string" &&
+                  typeof m.date === "string" &&
+                  isDate(m.date) &&
+                  typeof m.distanceKm === "number" &&
+                  Number.isFinite(m.distanceKm) &&
+                  (m.priority === "B" || m.priority === "C"),
+              )
+            : undefined;
           loadedProfile = {
             name: typeof parsed.name === "string" ? parsed.name.trim() : "",
             ...(typeof parsed.raceName === "string" && parsed.raceName.trim()
               ? { raceName: parsed.raceName }
               : {}),
             raceDate: parsed.raceDate,
+            ...(parsedModality ? { modality: parsedModality } : {}),
+            ...(typeof parsed.elevationGain === "number" && Number.isFinite(parsed.elevationGain)
+              ? { elevationGain: Math.max(0, Math.min(20000, Math.round(parsed.elevationGain))) }
+              : {}),
+            ...(typeof parsed.age === "number" && Number.isFinite(parsed.age)
+              ? { age: Math.max(15, Math.min(90, Math.round(parsed.age))) }
+              : {}),
             experience:
               parsed.experience === "beginner" || parsed.experience === "experienced"
                 ? parsed.experience
@@ -389,7 +416,11 @@ function Index() {
             targetTime:
               typeof parsed.targetTime === "string" && parsed.targetTime.trim()
                 ? parsed.targetTime
-                : "04:00:00",
+                : parsedModality === "half-marathon"
+                  ? "01:45:00"
+                  : parsedModality === "long-trail"
+                    ? "05:00:00"
+                    : "04:00:00",
             thresholdHr:
               typeof parsed.thresholdHr === "number" && Number.isFinite(parsed.thresholdHr)
                 ? parsed.thresholdHr
@@ -406,6 +437,9 @@ function Index() {
               Array.isArray(parsed.trainingDays) && parsed.trainingDays.length > 0
                 ? parsed.trainingDays
                 : DEFAULT_SUB4_PROFILE.trainingDays,
+            ...(parsedMilestones && parsedMilestones.length > 0
+              ? { customMilestones: parsedMilestones }
+              : {}),
             ...(typeof parsed.isExamplePlan === "boolean"
               ? { isExamplePlan: parsed.isExamplePlan }
               : {}),
@@ -1439,7 +1473,11 @@ function Index() {
             <Activity />
           </span>
           <span>
-            MARATÓN
+            {activeProfile.modality === "half-marathon"
+              ? "MEDIA MARATÓN"
+              : activeProfile.modality === "long-trail"
+                ? "TRAIL LARGO"
+                : "MARATÓN"}
             <b>
               {isExample
                 ? "ROCK´N´ROLL"
@@ -1510,7 +1548,16 @@ function Index() {
             </div>
             <h1>
               Planificación{" "}
-              <span>{isExample ? "Maratón" : activeProfile.raceName?.trim() || "Maratón"}</span>
+              <span>
+                {isExample
+                  ? "Maratón"
+                  : activeProfile.raceName?.trim() ||
+                    (activeProfile.modality === "half-marathon"
+                      ? "Media Maratón"
+                      : activeProfile.modality === "long-trail"
+                        ? "Trail Largo"
+                        : "Maratón")}
+              </span>
             </h1>
             <p>
               {totalWeeks} semanas de constancia · {activeProfile.sessionsPerWeek} sesiones/semana.
@@ -1523,7 +1570,13 @@ function Index() {
               </span>
               <span>
                 <Flag />
-                42,195 km
+                {activeProfile.modality === "half-marathon"
+                  ? "21,097 km"
+                  : activeProfile.modality === "long-trail"
+                    ? activeProfile.elevationGain
+                      ? `+42 km (+${activeProfile.elevationGain}m D+)`
+                      : "+42 km Trail"
+                    : "42,195 km"}
               </span>
               <span>
                 <Timer />
@@ -1532,7 +1585,13 @@ function Index() {
             </div>
           </div>
           <div className="countdown">
-            <span>EL MARATÓN TE ESPERA EN</span>
+            <span>
+              {activeProfile.modality === "half-marathon"
+                ? "LA MEDIA MARATÓN TE ESPERA EN"
+                : activeProfile.modality === "long-trail"
+                  ? "EL TRAIL LARGO TE ESPERA EN"
+                  : "EL MARATÓN TE ESPERA EN"}
+            </span>
             <div>
               {daysToRace(today, raceDate)}
               <small>días</small>
@@ -1819,6 +1878,8 @@ function Index() {
                     thresholdHr={thresholdHr}
                     targetSeconds={targetSeconds}
                     milestonesList={activeMilestones}
+                    modality={activeProfile.modality}
+                    elevationGain={activeProfile.elevationGain}
                     onInspect={
                       canInspect && r
                         ? () =>
@@ -1904,7 +1965,7 @@ function Index() {
               <Activity />{" "}
               {isExample
                 ? "MARATÓN ROCK´N´ROLL MADRID"
-                : `MARATÓN · ${(activeProfile.raceName?.trim() || activeProfile.name).toUpperCase()}`}{" "}
+                : `${activeProfile.modality === "half-marathon" ? "MEDIA MARATÓN" : activeProfile.modality === "long-trail" ? "TRAIL LARGO" : "MARATÓN"} · ${(activeProfile.raceName?.trim() || activeProfile.name).toUpperCase()}`}{" "}
               <span className="footer-divider">/</span> Un día. Una sesión. Más cerca.
             </span>
             <span>Hecho de kilómetros y constancia.</span>
@@ -2274,7 +2335,15 @@ function Index() {
       <RaceDayDialog
         open={raceDayOpen}
         onOpenChange={setRaceDayOpen}
-        defaultTargetTime={activeProfile.targetTime || "04:00:00"}
+        defaultTargetTime={
+          activeProfile.targetTime ||
+          (activeProfile.modality === "half-marathon"
+            ? "01:45:00"
+            : activeProfile.modality === "long-trail"
+              ? "05:00:00"
+              : "04:00:00")
+        }
+        modality={activeProfile.modality}
       />
       <AccumulatedKmDialog
         open={kmDialogOpen}
@@ -2284,7 +2353,14 @@ function Index() {
         results={results}
         totalWeeks={totalWeeks}
         weekLabelsMap={activeWeekLabels}
-        raceTitle={activeProfile.raceName?.trim() || "tu Maratón"}
+        raceTitle={
+          activeProfile.raceName?.trim() ||
+          (activeProfile.modality === "half-marathon"
+            ? "tu Media Maratón"
+            : activeProfile.modality === "long-trail"
+              ? "tu Trail Largo"
+              : "tu Maratón")
+        }
         onGoToWeek={(week) => {
           setSelected(week);
           setFilter("Todas");
@@ -2304,6 +2380,8 @@ function Index() {
         thresholdHr={thresholdHr}
         targetSeconds={targetSeconds}
         milestonesList={activeMilestones}
+        modality={activeProfile.modality}
+        elevationGain={activeProfile.elevationGain}
         onClose={() => setInspectingPlan(null)}
         onSave={(patch) => {
           if (!inspectingPlan) return;
@@ -2455,6 +2533,8 @@ function Index() {
         targetSeconds={targetSeconds}
         weekLabelsMap={activeWeekLabels}
         milestonesList={activeMilestones}
+        modality={activeProfile.modality}
+        elevationGain={activeProfile.elevationGain}
         onInspectSession={(s, r) =>
           openActivityDetail({
             key: s.id,
@@ -2543,6 +2623,8 @@ function SessionCard({
   thresholdHr,
   targetSeconds,
   milestonesList,
+  modality,
+  elevationGain,
   onInspect,
   onInspectPlan,
   onEdit,
@@ -2560,6 +2642,8 @@ function SessionCard({
   thresholdHr: number;
   targetSeconds: number;
   milestonesList: readonly MilestoneSpec[];
+  modality?: TargetModality;
+  elevationGain?: number;
   onInspect?: (() => void) | undefined;
   onInspectPlan?: (() => void) | undefined;
   onEdit: () => void;
@@ -2590,8 +2674,19 @@ function SessionCard({
         thresholdHr,
         targetSeconds,
         milestones: milestonesList,
+        modality,
+        elevationGain,
       }),
-    [s, totalWeeks, weekLabelsMap, thresholdHr, targetSeconds, milestonesList],
+    [
+      s,
+      totalWeeks,
+      weekLabelsMap,
+      thresholdHr,
+      targetSeconds,
+      milestonesList,
+      modality,
+      elevationGain,
+    ],
   );
 
   return (

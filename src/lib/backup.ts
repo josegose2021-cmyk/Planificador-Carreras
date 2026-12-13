@@ -3,6 +3,7 @@ import {
   type ActivityDetails,
   type ActivityInbox,
   type CrossTraining,
+  type CustomMilestone,
   type GarminRunTypeOverrides,
   type Moves,
   type Results,
@@ -10,6 +11,7 @@ import {
   type Session,
   type SessionPlanOverrides,
   type SessionsPerWeek,
+  type TargetModality,
   type TypeOverrides,
   type WeekdayIndex,
 } from "@/lib/training";
@@ -108,10 +110,43 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
       ? rawProfile["raceName"].trim()
       : undefined;
 
+  const modRaw = rawProfile["modality"];
+  const modality: TargetModality | undefined =
+    modRaw === "half-marathon" || modRaw === "marathon" || modRaw === "long-trail"
+      ? modRaw
+      : undefined;
+  const elevationGainRaw = Number(rawProfile["elevationGain"]);
+  const elevationGain =
+    Number.isFinite(elevationGainRaw) && elevationGainRaw > 0
+      ? Math.max(0, Math.min(20000, Math.round(elevationGainRaw)))
+      : undefined;
+  const ageRaw = Number(rawProfile["age"]);
+  const age =
+    Number.isFinite(ageRaw) && ageRaw >= 15 && ageRaw <= 90 ? Math.round(ageRaw) : undefined;
+  const customMilestones = Array.isArray(rawProfile["customMilestones"])
+    ? (rawProfile["customMilestones"] as unknown[])
+        .filter((m): m is CustomMilestone => {
+          if (!isObject(m)) return false;
+          return (
+            typeof m["id"] === "string" &&
+            typeof m["name"] === "string" &&
+            typeof m["date"] === "string" &&
+            isDate(m["date"]) &&
+            typeof m["distanceKm"] === "number" &&
+            Number.isFinite(m["distanceKm"]) &&
+            (m["priority"] === "B" || m["priority"] === "C")
+          );
+        })
+        .slice(0, 20)
+    : undefined;
+
   const profile: RunnerProfile = {
     name: String(rawProfile["name"] ?? "Corredor").slice(0, 80),
     ...(raceName ? { raceName: raceName.slice(0, 120) } : {}),
     raceDate,
+    ...(modality ? { modality } : {}),
+    ...(elevationGain !== undefined ? { elevationGain } : {}),
+    ...(age !== undefined ? { age } : {}),
     experience,
     ...(recentDistance ? { recentDistance } : {}),
     ...(recentTime ? { recentTime: recentTime.slice(0, 16) } : {}),
@@ -120,6 +155,7 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
     totalWeeks: Math.max(8, Math.min(24, Math.round(Number(rawProfile["totalWeeks"] ?? 21) || 21))),
     sessionsPerWeek,
     trainingDays: rawDays.length > 0 ? rawDays : ([0, 2, 3, 5] as WeekdayIndex[]),
+    ...(customMilestones && customMilestones.length > 0 ? { customMilestones } : {}),
     ...(typeof rawProfile["isExamplePlan"] === "boolean"
       ? { isExamplePlan: rawProfile["isExamplePlan"] }
       : {}),

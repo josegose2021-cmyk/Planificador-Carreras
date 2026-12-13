@@ -55,6 +55,45 @@ describe("cloud runner profile serialization", () => {
     expect(doc.isExamplePlan).toBe(true);
   });
 
+  it("preserves modality, elevationGain, age, and customMilestones on round-trip", () => {
+    const trailProfile: RunnerProfile = {
+      name: "Elena Trail",
+      raceName: "Ultra Pirineu",
+      raceDate: "2027-10-02",
+      modality: "long-trail",
+      elevationGain: 2600,
+      age: 34,
+      experience: "experienced",
+      recentDistance: "hm",
+      recentTime: "1:38:00",
+      targetTime: "06:30:00",
+      thresholdHr: 174,
+      totalWeeks: 20,
+      sessionsPerWeek: 4,
+      trainingDays: [0, 2, 4, 6],
+      customMilestones: [
+        {
+          id: "m-test-1",
+          name: "Trail Cercedilla",
+          date: "2027-08-22",
+          distanceKm: 24,
+          priority: "B",
+        },
+      ],
+      isExamplePlan: false,
+      createdAt: "2027-01-10T09:00:00.000Z",
+    };
+
+    const doc = toRunnerProfileFields("user-trail", trailProfile);
+    expect(doc.modality).toBe("long-trail");
+    expect(doc.elevationGain).toBe(2600);
+    expect(doc.age).toBe(34);
+    expect(doc.customMilestones).toEqual(trailProfile.customMilestones);
+
+    const parsed = parseRunnerProfileDoc(doc);
+    expect(parsed).toEqual(trailProfile);
+  });
+
   it("returns null when parsing a document with an invalid raceDate", () => {
     expect(parseRunnerProfileDoc({ name: "Luis", raceDate: "invalid" })).toBeNull();
   });

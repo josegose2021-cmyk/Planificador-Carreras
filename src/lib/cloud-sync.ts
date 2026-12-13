@@ -26,6 +26,7 @@ import {
   type ActivitySplit,
   type CrossCategory,
   type CrossTraining,
+  type CustomMilestone,
   type ExperienceLevel,
   type GarminRunType,
   type GarminRunTypeOverrides,
@@ -40,6 +41,7 @@ import {
   type SessionPlanOverrides,
   type SessionsPerWeek,
   type SessionType,
+  type TargetModality,
   type TypeOverrides,
   type WeekdayIndex,
 } from "@/lib/training";
@@ -231,6 +233,25 @@ function sanitizeTrainingDays(days: unknown): WeekdayIndex[] {
   return valid.length > 0 ? valid : [...DEFAULT_SUB4_PROFILE.trainingDays];
 }
 
+function sanitizeCustomMilestones(items: unknown): CustomMilestone[] {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((m): m is Record<string, unknown> => Boolean(m) && typeof m === "object")
+    .map((m) => ({
+      id: String(m["id"] ?? "")
+        .trim()
+        .slice(0, 128),
+      name: String(m["name"] ?? "")
+        .trim()
+        .slice(0, 120),
+      date: String(m["date"] ?? ""),
+      distanceKm: clamp(Math.round((Number(m["distanceKm"]) || 0) * 100) / 100, 0.1, 500),
+      priority: (m["priority"] === "C" ? "C" : "B") as "B" | "C",
+    }))
+    .filter((m) => m.id.length > 0 && m.name.length > 0 && isDate(m.date) && m.distanceKm > 0)
+    .slice(0, 20);
+}
+
 export function toRunnerProfileFields(uid: string, profile: RunnerProfile) {
   const experience: ExperienceLevel =
     profile.experience === "beginner" || profile.experience === "experienced"
@@ -242,6 +263,21 @@ export function toRunnerProfileFields(uid: string, profile: RunnerProfile) {
       : "";
   const sessionsPerWeek: SessionsPerWeek =
     profile.sessionsPerWeek === 3 || profile.sessionsPerWeek === 5 ? profile.sessionsPerWeek : 4;
+  const modality: TargetModality | undefined =
+    profile.modality === "half-marathon" ||
+    profile.modality === "marathon" ||
+    profile.modality === "long-trail"
+      ? profile.modality
+      : undefined;
+  const elevationGain =
+    typeof profile.elevationGain === "number" && Number.isFinite(profile.elevationGain)
+      ? clamp(Math.round(profile.elevationGain), 0, 20000)
+      : undefined;
+  const age =
+    typeof profile.age === "number" && Number.isFinite(profile.age)
+      ? clamp(Math.round(profile.age), 15, 90)
+      : undefined;
+  const customMilestones = sanitizeCustomMilestones(profile.customMilestones);
   return {
     ownerId: uid,
     profileId: "current",
@@ -252,6 +288,10 @@ export function toRunnerProfileFields(uid: string, profile: RunnerProfile) {
       .trim()
       .slice(0, 120),
     raceDate: isDate(profile.raceDate) ? profile.raceDate : DEFAULT_SUB4_PROFILE.raceDate,
+    ...(modality ? { modality } : {}),
+    ...(elevationGain !== undefined ? { elevationGain } : {}),
+    ...(age !== undefined ? { age } : {}),
+    ...(customMilestones.length > 0 ? { customMilestones } : {}),
     experience,
     recentDistance,
     recentTime: String(profile.recentTime ?? "")
@@ -291,12 +331,31 @@ export function parseRunnerProfileDoc(data: Record<string, unknown>): RunnerProf
   const profileCreatedAt = String(data["profileCreatedAt"] ?? "").trim();
   const sessionsRaw = Number(data["sessionsPerWeek"] ?? 4);
   const sessionsPerWeek: SessionsPerWeek = sessionsRaw === 3 || sessionsRaw === 5 ? sessionsRaw : 4;
+  const modRaw = data["modality"];
+  const modality: TargetModality | undefined =
+    modRaw === "half-marathon" || modRaw === "marathon" || modRaw === "long-trail"
+      ? modRaw
+      : undefined;
+  const elevationGainRaw = Number(data["elevationGain"]);
+  const elevationGain =
+    data["elevationGain"] !== undefined && Number.isFinite(elevationGainRaw)
+      ? clamp(Math.round(elevationGainRaw), 0, 20000)
+      : undefined;
+  const ageRaw = Number(data["age"]);
+  const age =
+    data["age"] !== undefined && Number.isFinite(ageRaw) && ageRaw >= 15 && ageRaw <= 90
+      ? Math.round(ageRaw)
+      : undefined;
+  const customMilestones = sanitizeCustomMilestones(data["customMilestones"]);
   return {
     name: String(data["name"] ?? "")
       .trim()
       .slice(0, 80),
     ...(raceName ? { raceName: raceName.slice(0, 120) } : {}),
     raceDate,
+    ...(modality ? { modality } : {}),
+    ...(elevationGain !== undefined ? { elevationGain } : {}),
+    ...(age !== undefined ? { age } : {}),
     experience,
     ...(recentDistance ? { recentDistance } : {}),
     ...(recentTime ? { recentTime: recentTime.slice(0, 16) } : {}),
@@ -308,6 +367,7 @@ export function parseRunnerProfileDoc(data: Record<string, unknown>): RunnerProf
     totalWeeks: clamp(Math.round(Number(data["totalWeeks"] ?? 21) || 21), 8, 24),
     sessionsPerWeek,
     trainingDays: sanitizeTrainingDays(data["trainingDays"]),
+    ...(customMilestones.length > 0 ? { customMilestones } : {}),
     ...(typeof data["isExamplePlan"] === "boolean" ? { isExamplePlan: data["isExamplePlan"] } : {}),
     ...(profileCreatedAt ? { createdAt: profileCreatedAt.slice(0, 40) } : {}),
   };

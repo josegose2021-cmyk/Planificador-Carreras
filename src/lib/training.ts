@@ -496,23 +496,66 @@ export function parseFlexibleDuration(value: string): number {
   }
   throw new Error("Usa formato MM:SS (ej. 45:00) o H:MM:SS (ej. 1:42:00).");
 }
-export function predictMarathonRiegel(recentSeconds: number, recentDistanceKm: number): number {
+export function predictTargetTimeRiegel(
+  recentSeconds: number,
+  recentDistanceKm: number,
+  targetModality: TargetModality = "marathon",
+  elevationGain = 0,
+): number {
   if (recentSeconds <= 0 || recentDistanceKm <= 0) return 0;
-  return Math.round(recentSeconds * Math.pow(42.195 / recentDistanceKm, 1.06));
+  let targetDistanceKm = 42.195;
+  if (targetModality === "half-marathon") {
+    targetDistanceKm = 21.0975;
+  } else if (targetModality === "long-trail") {
+    const equivKm = 42.195 + Math.max(0, elevationGain) / 100;
+    targetDistanceKm = equivKm;
+  }
+  return Math.round(recentSeconds * Math.pow(targetDistanceKm / recentDistanceKm, 1.06));
 }
-export function computeTrainingPaces(targetSeconds: number): TrainingPaces {
-  const safeTarget = Math.max(7200, Math.min(28800, Math.round(targetSeconds || 14400)));
-  const isSub4Default = safeTarget === 14400;
-  const rmHighSec = isSub4Default ? 340 : Math.round(safeTarget / 42.195);
+
+export function predictMarathonRiegel(recentSeconds: number, recentDistanceKm: number): number {
+  return predictTargetTimeRiegel(recentSeconds, recentDistanceKm, "marathon");
+}
+
+export function computeTrainingPaces(
+  targetSeconds: number,
+  modalityOrDistance?: TargetModality | number,
+  elevationGain?: number,
+): TrainingPaces {
+  let distanceKm = 42.195;
+  if (typeof modalityOrDistance === "number" && modalityOrDistance > 0) {
+    distanceKm = modalityOrDistance;
+  } else if (modalityOrDistance === "half-marathon") {
+    distanceKm = 21.0975;
+  } else if (modalityOrDistance === "long-trail") {
+    distanceKm = 42.195 + Math.max(0, elevationGain ?? 1500) / 100;
+  }
+
+  const isHalfMarathon =
+    modalityOrDistance === "half-marathon" || Math.abs(distanceKm - 21.0975) < 0.5;
+  const isMarathon =
+    !isHalfMarathon &&
+    (modalityOrDistance === "marathon" ||
+      modalityOrDistance === undefined ||
+      Math.abs(distanceKm - 42.195) < 0.5);
+
+  const safeTarget = Math.max(
+    isHalfMarathon ? 3600 : 7200,
+    Math.min(43200, Math.round(targetSeconds || (isHalfMarathon ? 6300 : 14400))),
+  );
+  const isSub4Default = isMarathon && safeTarget === 14400;
+
+  const rmHighSec = isSub4Default ? 340 : Math.round(safeTarget / distanceKm);
   const rmLowSec = Math.max(150, rmHighSec - 5);
-  const z2LowSec = isSub4Default ? 355 : rmHighSec + 15;
-  const z2HighSec = isSub4Default ? 380 : rmHighSec + 40;
-  const z1LowSec = isSub4Default ? 365 : rmHighSec + 25;
-  const z1HighSec = isSub4Default ? 395 : rmHighSec + 55;
-  const z4LowSec = Math.max(150, rmHighSec - 35);
-  const z4HighSec = Math.max(165, rmHighSec - 15);
-  const longLowSec = isSub4Default ? 350 : rmHighSec + 10;
-  const longHighSec = isSub4Default ? 375 : rmHighSec + 35;
+  const z2LowSec = isSub4Default ? 355 : isHalfMarathon ? rmHighSec + 25 : rmHighSec + 15;
+  const z2HighSec = isSub4Default ? 380 : isHalfMarathon ? rmHighSec + 55 : rmHighSec + 40;
+  const z1LowSec = isSub4Default ? 365 : isHalfMarathon ? rmHighSec + 40 : rmHighSec + 25;
+  const z1HighSec = isSub4Default ? 395 : isHalfMarathon ? rmHighSec + 75 : rmHighSec + 55;
+  const z4LowSec = Math.max(150, isHalfMarathon ? rmHighSec - 25 : rmHighSec - 35);
+  const z4HighSec = Math.max(165, isHalfMarathon ? rmHighSec - 10 : rmHighSec - 15);
+  const longLowSec = isSub4Default ? 350 : isHalfMarathon ? rmHighSec + 15 : rmHighSec + 10;
+  const longHighSec = isSub4Default ? 375 : isHalfMarathon ? rmHighSec + 45 : rmHighSec + 35;
+
   return {
     rmCenterSec: rmLowSec,
     rmLowSec,
@@ -857,7 +900,7 @@ export function generateTrainingPlan(
     sessionsPerWeek,
     trainingDays,
   };
-  const paces = computeTrainingPaces(targetSeconds);
+  const paces = computeTrainingPaces(targetSeconds, profile.modality, profile.elevationGain);
   const bounds = computeHrZoneBounds(thresholdHr);
   const hrZones = computeHrZones(thresholdHr);
   const targetShort = formatShortDuration(targetSeconds);
@@ -1917,6 +1960,8 @@ export function sessionBreakdown(
     thresholdHr?: number;
     targetSeconds?: number;
     milestones?: readonly MilestoneSpec[];
+    modality?: TargetModality;
+    elevationGain?: number;
   },
 ): SessionBreakdown {
   const totalWeeks = options?.totalWeeks ?? 21;
@@ -1926,7 +1971,7 @@ export function sessionBreakdown(
   const milestonesList = options?.milestones ?? milestones;
 
   const bounds = computeHrZoneBounds(thresholdHr);
-  const paces = computeTrainingPaces(targetSeconds);
+  const paces = computeTrainingPaces(targetSeconds, options?.modality, options?.elevationGain);
   const targetShort = formatShortDuration(targetSeconds);
 
   const label = labelsMap[session.week];
