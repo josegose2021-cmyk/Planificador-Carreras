@@ -24,4 +24,3 @@
 10. **Unbounded array / wrong element type**: User `u1` writing `zones: ["invalid"]` or `zones: [1,2,3,4,5,6]` to `sessionResults`.
 11. **Value poisoning / out-of-range**: User `u1` updating `km: -50` or `source: "hacked"` on `sessionResults`, or `totalWeeks: 99` / `trainingDays: [0,1,2,3,4,5,6,7]` on `runnerProfiles`.
 12. **Blanket list scraping**: User `u2` running a list query on `/users/u1/sessionResults` or `/users/u1/runnerProfiles`.
-

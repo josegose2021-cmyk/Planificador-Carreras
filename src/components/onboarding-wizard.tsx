@@ -12,8 +12,11 @@ import {
   Footprints,
   Heart,
   Link2,
+  Mountain,
+  Plus,
   Sparkles,
   Target,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +27,7 @@ import {
   DEFAULT_SUB4_PROFILE,
   DEFAULT_TRAINING_DAYS,
   duration,
+  estimateLthr,
   generateTrainingPlan,
   isDate,
   normalizeTrainingDays,
@@ -31,10 +35,13 @@ import {
   parseFlexibleDuration,
   predictMarathonRiegel,
   THRESHOLD,
+  type CustomMilestone,
   type ExperienceLevel,
+  type MilestonePriority,
   type RecentRaceDistance,
   type RunnerProfile,
   type SessionsPerWeek,
+  type TargetModality,
   type WeekdayIndex,
 } from "@/lib/training";
 
@@ -56,40 +63,76 @@ const EXPERIENCE_OPTIONS: readonly {
 }[] = [
   {
     id: "beginner",
-    title: "Primer Maratón",
+    title: "Principiante / Primera vez",
     subtitle: "Enfoque protector y progresivo",
-    detail: "Pico máximo limitado a 28–30 km y −10% de volumen inicial para evitar lesiones.",
+    detail: "Pico máximo limitado y -10% de volumen inicial para evitar lesiones.",
   },
   {
     id: "intermediate",
-    title: "Intermedio (1-3 maratones)",
+    title: "Intermedio",
     subtitle: "Equilibrio volumen y ritmo",
-    detail: "Mantiene el pico máximo en 32 km y progresión completa hasta el tapering.",
+    detail: "Progresión equilibrada hacia el objetivo y bloques de calidad.",
   },
   {
     id: "experienced",
-    title: "Experimentado (+3 maratones)",
+    title: "Experimentado",
     subtitle: "Carga completa del plan",
-    detail: "Mantiene el pico máximo en 32 km y toda la exigencia de bloques a ritmo maratón.",
+    detail: "Máxima exigencia de bloques, series y tiradas largas.",
   },
 ];
 
-const TARGET_PRESETS = ["3:30:00", "3:45:00", "4:00:00", "4:15:00"] as const;
+const MODALITY_OPTIONS: readonly {
+  id: TargetModality;
+  title: string;
+  distance: string;
+  recommendation: string;
+  defaultWeeks: number;
+  defaultSessions: SessionsPerWeek;
+}[] = [
+  {
+    id: "half-marathon",
+    title: "Media Maratón",
+    distance: "21.1K",
+    recommendation:
+      "Recomendado: 3 o 4 días/semana (8-16 semanas). Enfoque en umbral y ritmo específico.",
+    defaultWeeks: 12,
+    defaultSessions: 4,
+  },
+  {
+    id: "marathon",
+    title: "Maratón",
+    distance: "42.2K",
+    recommendation:
+      "Recomendado: 4 días/semana (16-21 semanas). Base aeróbica y tiradas de 28-32 km.",
+    defaultWeeks: 21,
+    defaultSessions: 4,
+  },
+  {
+    id: "long-trail",
+    title: "Trail Largo / Ultra",
+    distance: "+42K con desnivel",
+    recommendation:
+      "Recomendado: 4 o 5 días/semana + fuerza/desnivel (16-24 semanas). Ritmo por Z2 y desnivel.",
+    defaultWeeks: 20,
+    defaultSessions: 4,
+  },
+];
+
+const TARGET_PRESETS = ["1:40:00", "1:55:00", "3:45:00", "4:00:00"] as const;
 const WEEK_PRESETS = [12, 16, 18, 21] as const;
 
 const STEPS = [
-  { id: 1, title: "Corredor y fecha" },
+  { id: 1, title: "Modalidad y fecha" },
   { id: 2, title: "Nivel y marca" },
   { id: 3, title: "Objetivo y pulso" },
   { id: 4, title: "Duración" },
-  { id: 5, title: "Días semanales" },
+  { id: 5, title: "Días e Hitos" },
   { id: 6, title: "Intervals.icu" },
 ] as const;
 
-function defaultMarathonDate(): string {
+function defaultRaceDate(): string {
   const d = new Date();
   d.setDate(d.getDate() + 16 * 7);
-  // Move to upcoming Sunday
   const day = d.getDay();
   if (day !== 0) d.setDate(d.getDate() + (7 - day));
   return d.toISOString().slice(0, 10);
@@ -139,7 +182,10 @@ export function OnboardingWizard({
   const [step, setStep] = useState(1);
   const [name, setName] = useState(initialProfile?.name ?? "");
   const [raceName, setRaceName] = useState(initialProfile?.raceName ?? "");
-  const [raceDate, setRaceDate] = useState(initialProfile?.raceDate ?? defaultMarathonDate());
+  const [raceDate, setRaceDate] = useState(initialProfile?.raceDate ?? defaultRaceDate());
+  const [modality, setModality] = useState<TargetModality>(initialProfile?.modality ?? "marathon");
+  const [elevationGain, setElevationGain] = useState(initialProfile?.elevationGain ?? 1500);
+  const [age, setAge] = useState(initialProfile?.age ?? 40);
   const [experience, setExperience] = useState<ExperienceLevel>(
     initialProfile?.experience ?? "intermediate",
   );
@@ -151,13 +197,23 @@ export function OnboardingWizard({
 
   const [targetTime, setTargetTime] = useState(initialProfile?.targetTime ?? "04:00:00");
   const [thresholdHr, setThresholdHr] = useState(String(initialProfile?.thresholdHr ?? THRESHOLD));
-  const [totalWeeks, setTotalWeeks] = useState(initialProfile?.totalWeeks ?? 16);
+  const [totalWeeks, setTotalWeeks] = useState(initialProfile?.totalWeeks ?? 21);
   const [sessionsPerWeek, setSessionsPerWeek] = useState<SessionsPerWeek>(
     initialProfile?.sessionsPerWeek ?? 4,
   );
   const [trainingDays, setTrainingDays] = useState<WeekdayIndex[]>(
     initialProfile?.trainingDays ?? DEFAULT_TRAINING_DAYS[4],
   );
+  const [customMilestones, setCustomMilestones] = useState<CustomMilestone[]>(
+    initialProfile?.customMilestones ?? [],
+  );
+
+  // New milestone draft state
+  const [newMilestoneName, setNewMilestoneName] = useState("");
+  const [newMilestoneDate, setNewMilestoneDate] = useState("");
+  const [newMilestoneDistance, setNewMilestoneDistance] = useState("21.1");
+  const [newMilestonePriority, setNewMilestonePriority] = useState<MilestonePriority>("B");
+
   const [athleteId, setAthleteId] = useState(initialAthleteId);
   const [intervalsKey, setIntervalsKey] = useState(initialIntervalsKey);
   const [resetResults, setResetResults] = useState(false);
@@ -170,15 +226,17 @@ export function OnboardingWizard({
       const distKm = recentDistance === "10k" ? 10 : 21.0975;
       const predictedSec = predictMarathonRiegel(secs, distKm);
       if (!predictedSec) return null;
+      const factor = modality === "half-marathon" ? 0.48 : modality === "long-trail" ? 1.08 : 1.0;
+      const adjustedSec = Math.round(predictedSec * factor);
       return {
-        seconds: predictedSec,
-        formatted: duration(predictedSec),
-        paceRange: computeTrainingPaces(predictedSec).rmRange,
+        seconds: adjustedSec,
+        formatted: duration(adjustedSec),
+        paceRange: computeTrainingPaces(adjustedSec).rmRange,
       };
     } catch {
       return null;
     }
-  }, [recentTime, recentDistance]);
+  }, [recentTime, recentDistance, modality]);
 
   const parsedTargetSeconds = useMemo(() => {
     try {
@@ -213,6 +271,9 @@ export function OnboardingWizard({
       name: name.trim() || "Corredor",
       ...(raceName.trim() ? { raceName: raceName.trim() } : {}),
       raceDate: isDate(raceDate) ? raceDate : DEFAULT_SUB4_PROFILE.raceDate,
+      modality,
+      ...(modality === "long-trail" ? { elevationGain } : {}),
+      age,
       experience,
       ...(recentTime.trim() ? { recentDistance, recentTime: recentTime.trim() } : {}),
       targetTime: parsedTargetSeconds ? duration(parsedTargetSeconds) : "04:00:00",
@@ -220,6 +281,7 @@ export function OnboardingWizard({
       totalWeeks,
       sessionsPerWeek,
       trainingDays: normalizeTrainingDays(sessionsPerWeek, trainingDays),
+      customMilestones,
       isExamplePlan: false,
       createdAt: initialProfile?.createdAt ?? new Date().toISOString(),
     }),
@@ -227,6 +289,9 @@ export function OnboardingWizard({
       name,
       raceName,
       raceDate,
+      modality,
+      elevationGain,
+      age,
       experience,
       recentDistance,
       recentTime,
@@ -235,6 +300,7 @@ export function OnboardingWizard({
       totalWeeks,
       sessionsPerWeek,
       trainingDays,
+      customMilestones,
       initialProfile?.createdAt,
     ],
   );
@@ -261,20 +327,45 @@ export function OnboardingWizard({
     });
   }
 
+  function handleAddMilestone() {
+    if (!newMilestoneName.trim() || !isDate(newMilestoneDate)) {
+      setError("Introduce un nombre y una fecha válida para el hito.");
+      return;
+    }
+    const dist = Number(newMilestoneDistance);
+    const nextMilestone: CustomMilestone = {
+      id: `m-${Date.now()}`,
+      name: newMilestoneName.trim(),
+      date: newMilestoneDate,
+      distanceKm: Number.isFinite(dist) && dist > 0 ? dist : 21.1,
+      priority: newMilestonePriority,
+    };
+    setCustomMilestones((prev) =>
+      [...prev, nextMilestone].sort((a, b) => a.date.localeCompare(b.date)),
+    );
+    setNewMilestoneName("");
+    setNewMilestoneDate("");
+    setError("");
+  }
+
+  function handleRemoveMilestone(id: string) {
+    setCustomMilestones((prev) => prev.filter((m) => m.id !== id));
+  }
+
   function validateStep(currentStep: number): string {
     if (currentStep === 1) {
       if (!name.trim()) return "Introduce tu nombre para personalizar tu plan.";
-      if (!isDate(raceDate)) return "Selecciona una fecha válida para el maratón.";
+      if (!isDate(raceDate)) return "Selecciona una fecha válida para la carrera.";
     }
     if (currentStep === 2 && recentTime.trim() && !riegelPrediction) {
       return "Introduce tu marca en formato MM:SS (ej. 45:00) o H:MM:SS (ej. 1:42:00), o déjalo vacío.";
     }
     if (currentStep === 3) {
-      if (!parsedTargetSeconds || parsedTargetSeconds < 7200 || parsedTargetSeconds > 28800) {
-        return "Introduce un tiempo objetivo realista en formato H:MM:SS (entre 2:00:00 y 8:00:00).";
+      if (!parsedTargetSeconds || parsedTargetSeconds < 3600 || parsedTargetSeconds > 36000) {
+        return "Introduce un tiempo objetivo realista en formato H:MM:SS.";
       }
       if (numericThreshold === null) {
-        return "El umbral anaeróbico (LTHR) debe estar entre 100 y 230 ppm (o déjalo vacío para usar 166).";
+        return "El umbral anaeróbico (LTHR) debe estar entre 100 y 230 ppm.";
       }
     }
     if (currentStep === 5 && trainingDays.length !== sessionsPerWeek) {
@@ -449,49 +540,107 @@ export function OnboardingWizard({
           </div>
 
           {step === 1 && (
-            <div className="dialog-form">
-              <div className="form-grid">
-                <label>
-                  Nombre del corredor
-                  <input
-                    name="runnerName"
-                    type="text"
-                    placeholder="Ej. Carlos"
-                    value={name}
-                    onChange={(e) => {
-                      setName(e.target.value);
-                      setError("");
-                    }}
-                    autoFocus
-                  />
-                </label>
-                <label>
-                  Fecha del Maratón
-                  <input
-                    name="raceDate"
-                    type="date"
-                    value={raceDate}
-                    onChange={(e) => {
-                      setRaceDate(e.target.value);
-                      setError("");
-                    }}
-                  />
-                </label>
+            <div className="space-y-6">
+              <div className="space-y-2.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Modalidad de objetivo
+                </span>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  {MODALITY_OPTIONS.map((opt) => {
+                    const selected = modality === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setModality(opt.id);
+                          setTotalWeeks(opt.defaultWeeks);
+                          setSessionsPerWeek(opt.defaultSessions);
+                          setTrainingDays(DEFAULT_TRAINING_DAYS[opt.defaultSessions]);
+                        }}
+                        className={`flex flex-col items-start justify-between rounded-md border p-3.5 text-left transition-colors ${
+                          selected
+                            ? "border-primary bg-primary/10"
+                            : "border-border bg-background/50 hover:border-primary/45"
+                        }`}
+                      >
+                        <div>
+                          <div className="text-xs font-semibold text-foreground">{opt.title}</div>
+                          <div className="mt-0.5 text-[10px] font-bold text-primary">
+                            {opt.distance}
+                          </div>
+                        </div>
+                        <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
+                          {opt.recommendation}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <label>
-                Nombre de la carrera (opcional)
-                <input
-                  name="raceName"
-                  type="text"
-                  placeholder="Ej. Maratón de Madrid, Valencia, Sevilla..."
-                  value={raceName}
-                  onChange={(e) => setRaceName(e.target.value)}
-                />
-              </label>
-              <p className="security-note">
-                Cada corredor guarda su propio perfil, calendario y sesiones en este dispositivo sin
-                mezclarse con el de otros amigos.
-              </p>
+
+              {modality === "long-trail" && (
+                <div className="rounded-md border border-border bg-background/50 p-3.5">
+                  <label className="text-xs font-medium text-foreground">
+                    Desnivel positivo acumulado estimado (m D+)
+                    <input
+                      type="number"
+                      min={200}
+                      max={10000}
+                      step={100}
+                      value={elevationGain}
+                      onChange={(e) => setElevationGain(Number(e.target.value) || 1500)}
+                      className="mt-1 w-full rounded border border-border bg-card px-3 py-1.5 text-xs text-foreground"
+                    />
+                  </label>
+                </div>
+              )}
+
+              <div className="dialog-form space-y-4 border-t border-border pt-4">
+                <div className="form-grid">
+                  <label>
+                    Nombre del corredor
+                    <input
+                      name="runnerName"
+                      type="text"
+                      placeholder="Ej. Carlos"
+                      value={name}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        setError("");
+                      }}
+                      autoFocus
+                    />
+                  </label>
+                  <label>
+                    Fecha de la carrera objetivo
+                    <input
+                      name="raceDate"
+                      type="date"
+                      value={raceDate}
+                      onChange={(e) => {
+                        setRaceDate(e.target.value);
+                        setError("");
+                      }}
+                    />
+                  </label>
+                </div>
+                <label>
+                  Nombre de la carrera (opcional)
+                  <input
+                    name="raceName"
+                    type="text"
+                    placeholder="Ej. Maratón de Madrid, Trail Quiroga, Media Mérida..."
+                    value={raceName}
+                    onChange={(e) => setRaceName(e.target.value)}
+                  />
+                </label>
+                <p className="security-note">
+                  Cada corredor guarda su propio perfil y sesiones en este dispositivo de forma
+                  privada.
+                </p>
+              </div>
             </div>
           )}
 
@@ -623,9 +772,9 @@ export function OnboardingWizard({
           )}
 
           {step === 3 && (
-            <div className="dialog-form">
+            <div className="dialog-form space-y-5">
               <div className="space-y-2">
-                <span className="text-xs text-muted-foreground">Presets rápidos de Maratón</span>
+                <span className="text-xs text-muted-foreground">Presets rápidos</span>
                 <div className="flex flex-wrap gap-2">
                   {TARGET_PRESETS.map((preset) => {
                     const active = targetTime === preset || targetTime === `0${preset}`;
@@ -649,7 +798,7 @@ export function OnboardingWizard({
 
               <div className="form-grid">
                 <label>
-                  Tiempo objetivo en Maratón (HH:MM:SS)
+                  Tiempo objetivo (HH:MM:SS)
                   <input
                     name="targetTime"
                     type="text"
@@ -678,6 +827,39 @@ export function OnboardingWizard({
                 </label>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-background/50 p-3.5">
+                <div>
+                  <div className="text-xs font-semibold text-foreground">
+                    ¿No sabes tu umbral? Estimar con tu edad
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Calculamos FC Máx (208 - 0.7 * edad) y LTHR realista.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="15"
+                    max="90"
+                    value={age}
+                    onChange={(e) => setAge(Number(e.target.value) || 40)}
+                    className="w-16 rounded border border-border bg-card px-2 py-1 text-xs text-foreground"
+                    aria-label="Edad del corredor"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const estimated = estimateLthr(age, experience);
+                      setThresholdHr(String(estimated));
+                    }}
+                  >
+                    Estimar LTHR
+                  </Button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 gap-3 rounded-md border border-border bg-background/50 p-3.5 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-primary">
@@ -686,7 +868,7 @@ export function OnboardingWizard({
                   </div>
                   <div className="space-y-1 text-xs tabular-nums">
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Ritmo Maratón (RM):</span>
+                      <span className="text-muted-foreground">Ritmo Objetivo (RM):</span>
                       <strong className="text-foreground">{livePaces.rmRange} min/km</strong>
                     </div>
                     <div className="flex justify-between">
@@ -792,7 +974,7 @@ export function OnboardingWizard({
           )}
 
           {step === 5 && (
-            <div className="space-y-5">
+            <div className="space-y-6">
               <div className="space-y-2.5">
                 <span className="text-xs text-muted-foreground">
                   ¿Cuántos días corres a la semana?
@@ -815,10 +997,10 @@ export function OnboardingWizard({
                         <div className="text-sm font-bold text-foreground">{count} días</div>
                         <div className="mt-1 text-[11px] text-muted-foreground">
                           {count === 3
-                            ? "Calidad/RM, rodaje Z2 y tirada larga."
+                            ? "Calidad, rodaje Z2 y tirada larga."
                             : count === 4
-                              ? "Series, bloque RM, rodaje Z2 y tirada larga."
-                              : "Estructura completa + rodaje regenerativo Z1–Z2."}
+                              ? "Series, bloque ritmo, rodaje Z2 y tirada larga."
+                              : "Estructura completa + regenerativo Z1–Z2."}
                         </div>
                       </button>
                     );
@@ -857,6 +1039,88 @@ export function OnboardingWizard({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Hitos / Carreras Preparatorias */}
+              <div className="space-y-3 border-t border-border pt-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-semibold text-foreground">
+                      Hitos o Carreras Preparatorias (Opcional)
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      El plan adapta la semana de cada hito (mini-descarga si es Prioridad B).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-md border border-border bg-background/50 p-3">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+                    <input
+                      type="text"
+                      placeholder="Nombre (ej. Trail Cercedilla)"
+                      value={newMilestoneName}
+                      onChange={(e) => setNewMilestoneName(e.target.value)}
+                      className="rounded border border-border bg-card px-2 py-1.5 text-xs text-foreground"
+                    />
+                    <input
+                      type="date"
+                      value={newMilestoneDate}
+                      onChange={(e) => setNewMilestoneDate(e.target.value)}
+                      className="rounded border border-border bg-card px-2 py-1.5 text-xs text-foreground"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Km (ej. 21.1)"
+                      value={newMilestoneDistance}
+                      onChange={(e) => setNewMilestoneDistance(e.target.value)}
+                      className="rounded border border-border bg-card px-2 py-1.5 text-xs text-foreground"
+                    />
+                    <div className="flex gap-1">
+                      <select
+                        value={newMilestonePriority}
+                        onChange={(e) =>
+                          setNewMilestonePriority(e.target.value as MilestonePriority)
+                        }
+                        className="flex-1 rounded border border-border bg-card px-2 py-1.5 text-xs text-foreground"
+                      >
+                        <option value="B">Prioridad B (Test)</option>
+                        <option value="C">Prioridad C (Entreno)</option>
+                      </select>
+                      <Button type="button" size="sm" onClick={handleAddMilestone}>
+                        <Plus />
+                      </Button>
+                    </div>
+                  </div>
+
+                  {customMilestones.length > 0 && (
+                    <div className="mt-2 space-y-1.5">
+                      {customMilestones.map((m) => (
+                        <div
+                          key={m.id}
+                          className="flex items-center justify-between rounded border border-border bg-card px-2.5 py-1.5 text-xs"
+                        >
+                          <div>
+                            <span className="font-semibold text-foreground">{m.name}</span>
+                            <span className="ml-2 text-muted-foreground">
+                              {m.date} · {m.distanceKm} km (
+                              {m.priority === "B" ? "Test B" : "Entreno C"})
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 text-destructive hover:text-destructive"
+                            onClick={() => handleRemoveMilestone(m.id)}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

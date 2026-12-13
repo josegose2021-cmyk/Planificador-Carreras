@@ -199,7 +199,7 @@ describe("OnboardingWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
 
     // Paso 2: Experiencia y marca reciente con fórmula de Riegel
-    fireEvent.click(screen.getByRole("button", { name: /Primer Maratón/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Principiante/i }));
     const recentInput = screen.getByPlaceholderText("45:00");
     fireEvent.change(recentInput, { target: { value: "45:00" } });
 

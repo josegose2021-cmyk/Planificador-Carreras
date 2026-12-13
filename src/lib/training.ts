@@ -65,6 +65,15 @@ export interface SessionPlanOverride {
   gels: number;
 }
 export type SessionPlanOverrides = Record<string, SessionPlanOverride>;
+export type TargetModality = "half-marathon" | "marathon" | "long-trail";
+export type MilestonePriority = "B" | "C";
+export interface CustomMilestone {
+  id: string;
+  name: string;
+  date: string;
+  distanceKm: number;
+  priority: MilestonePriority;
+}
 export type ExperienceLevel = "beginner" | "intermediate" | "experienced";
 export type RecentRaceDistance = "10k" | "hm";
 export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -73,6 +82,9 @@ export interface RunnerProfile {
   name: string;
   raceName?: string;
   raceDate: string;
+  modality?: TargetModality;
+  elevationGain?: number;
+  age?: number;
   experience: ExperienceLevel;
   recentDistance?: RecentRaceDistance;
   recentTime?: string;
@@ -81,8 +93,16 @@ export interface RunnerProfile {
   totalWeeks: number;
   sessionsPerWeek: SessionsPerWeek;
   trainingDays: WeekdayIndex[];
+  customMilestones?: CustomMilestone[];
   isExamplePlan?: boolean;
   createdAt?: string;
+}
+
+export function estimateLthr(age: number, experience: ExperienceLevel): number {
+  const safeAge = Math.max(15, Math.min(90, Math.round(age || 35)));
+  const maxHr = 208 - 0.7 * safeAge;
+  const pct = experience === "beginner" ? 0.84 : experience === "experienced" ? 0.9 : 0.87;
+  return Math.max(130, Math.min(200, Math.round(maxHr * pct)));
 }
 export interface MilestoneSpec {
   date: string;
@@ -867,6 +887,8 @@ export function generateTrainingPlan(
   const raceDayOffset = weekdayOfDate(raceDate);
   const initialPhaseCutoff = Math.max(2, Math.ceil(totalWeeks * 0.35));
 
+  const modality = profile.modality ?? "marathon";
+
   templateSeq.forEach((tIdx, wIdx) => {
     const weekNumber = wIdx + 1;
     const isLastWeek = wIdx === totalWeeks - 1;
@@ -878,18 +900,25 @@ export function generateTrainingPlan(
     else if (tIdx === 17) generatedLabels[weekNumber] = "Tapering 1";
     else if (tIdx === 18) generatedLabels[weekNumber] = "Tapering 2";
     else if (tIdx === 19) generatedLabels[weekNumber] = "Tapering 3";
-    else if (tIdx === 20) generatedLabels[weekNumber] = "Semana Maratón";
+    else if (tIdx === 20) generatedLabels[weekNumber] = "Semana Carrera";
 
     const weekMonday = addDays(startDate, wIdx * 7);
     const scaleKm = (km: number, isLongRun: boolean): number => {
-      if (isLastWeek && isLongRun) return 42.2;
       let next = km;
+      if (modality === "half-marathon") {
+        next = Math.min(19, Math.round(next * 0.65));
+      } else if (modality === "long-trail") {
+        next = Math.min(32, Math.round(next * 0.85));
+      }
+      if (isLastWeek && isLongRun) {
+        return modality === "half-marathon" ? 21.1 : modality === "long-trail" ? 42.2 : 42.2;
+      }
       if (profile.experience === "beginner") {
         if (wIdx < initialPhaseCutoff) {
           next = Math.max(3, Math.round(next * 0.9));
         }
-        if (isLongRun && next > 30) {
-          next = 30;
+        if (isLongRun && next > 28) {
+          next = 28;
         }
       }
       return next;
@@ -904,7 +933,16 @@ export function generateTrainingPlan(
     const g0 = personalizeGoalText(rawGoals[0] ?? "Series Z4", paces, bounds, targetShort);
     const g1 = personalizeGoalText(rawGoals[1] ?? "Tempo", paces, bounds, targetShort);
     const g2 = personalizeGoalText(rawGoals[2] ?? "Z2", paces, bounds, targetShort);
-    const g3Raw = personalizeGoalText(rawGoals[3] ?? `${s3Km} km Z2`, paces, bounds, targetShort);
+    let g3Raw = personalizeGoalText(rawGoals[3] ?? `${s3Km} km Z2`, paces, bounds, targetShort);
+
+    if (modality === "long-trail" && !isLastWeek) {
+      const hoursEst = (s3Km / 8).toFixed(1);
+      const elevPerLong = profile.elevationGain
+        ? Math.round((profile.elevationGain / totalWeeks) * 1.5)
+        : 800;
+      g3Raw = `Tirada Trail · ${s3Km} km (~${hoursEst}h Z2) +${elevPerLong}m D+ (Práctica hidratación/geles)`;
+    }
+
     const g3 =
       profile.experience === "beginner" && !isLastWeek
         ? adjustBeginnerLongGoal(g3Raw, origLongKm, s3Km)
@@ -942,13 +980,27 @@ export function generateTrainingPlan(
       drafts.push({
         km: s2Km,
         goal: g2,
-        type: isLastWeek ? "Activación" : "Carrera Suave",
+        type: isLastWeek
+          ? modality === "half-marathon"
+            ? "Media"
+            : modality === "long-trail"
+              ? "Trail"
+              : "Maratón"
+          : "Carrera Suave",
         gels: 0,
       });
       drafts.push({
         km: s3Km,
         goal: g3,
-        type: isLastWeek ? "Maratón" : "Tirada Larga",
+        type: isLastWeek
+          ? modality === "half-marathon"
+            ? "Media"
+            : modality === "long-trail"
+              ? "Trail"
+              : "Maratón"
+          : modality === "long-trail"
+            ? "Trail"
+            : "Tirada Larga",
         gels: adjustedGels,
       });
     } else if (sessionsPerWeek === 4) {
@@ -957,13 +1009,25 @@ export function generateTrainingPlan(
       drafts.push({
         km: s2Km,
         goal: g2,
-        type: isLastWeek ? "Activación" : "Carrera Suave",
+        type: isLastWeek
+          ? modality === "half-marathon"
+            ? "Media"
+            : "Activación"
+          : "Carrera Suave",
         gels: 0,
       });
       drafts.push({
         km: s3Km,
         goal: g3,
-        type: isLastWeek ? "Maratón" : "Tirada Larga",
+        type: isLastWeek
+          ? modality === "half-marathon"
+            ? "Media"
+            : modality === "long-trail"
+              ? "Trail"
+              : "Maratón"
+          : modality === "long-trail"
+            ? "Trail"
+            : "Tirada Larga",
         gels: adjustedGels,
       });
     } else {
@@ -981,13 +1045,25 @@ export function generateTrainingPlan(
       drafts.push({
         km: s2Km,
         goal: g2,
-        type: isLastWeek ? "Activación" : "Carrera Suave",
+        type: isLastWeek
+          ? modality === "half-marathon"
+            ? "Media"
+            : "Activación"
+          : "Carrera Suave",
         gels: 0,
       });
       drafts.push({
         km: s3Km,
         goal: g3,
-        type: isLastWeek ? "Maratón" : "Tirada Larga",
+        type: isLastWeek
+          ? modality === "half-marathon"
+            ? "Media"
+            : modality === "long-trail"
+              ? "Trail"
+              : "Maratón"
+          : modality === "long-trail"
+            ? "Trail"
+            : "Tirada Larga",
         gels: adjustedGels,
       });
     }
@@ -1013,34 +1089,91 @@ export function generateTrainingPlan(
     });
   });
 
+  // Apply Custom Milestones Adaptations
   const generatedMilestones: MilestoneSpec[] = [];
   const addUniqueMilestone = (date: string, name: string) => {
     if (!generatedMilestones.some((m) => m.date === date)) {
       generatedMilestones.push({ date, name });
     }
   };
+
+  if (Array.isArray(profile.customMilestones) && profile.customMilestones.length > 0) {
+    for (const cm of profile.customMilestones) {
+      if (!isDate(cm.date)) continue;
+      // Find session on or closest to milestone date
+      let targetSession = generatedSessions.find((s) => s.date === cm.date);
+      if (!targetSession) {
+        // Find closest session in same week
+        const cmWeek = currentWeek(cm.date, startDate, totalWeeks);
+        const weekSess = generatedSessions.filter((s) => s.week === cmWeek);
+        targetSession = weekSess[weekSess.length - 1] ?? generatedSessions[0];
+      }
+
+      if (targetSession) {
+        targetSession.type =
+          cm.distanceKm >= 40
+            ? "Maratón"
+            : cm.distanceKm >= 20
+              ? "Media"
+              : cm.distanceKm >= 10
+                ? "10K"
+                : "Trail";
+        targetSession.km = cm.distanceKm;
+        targetSession.goal = `${cm.name} · ${cm.distanceKm} km (${cm.priority === "B" ? "Test / Carrera B" : "Entrenamiento / Carrera C"})`;
+        targetSession.specialRace = true;
+        if (profile.elevationGain) {
+          targetSession.elevationGain = Math.round(profile.elevationGain / totalWeeks);
+        }
+
+        if (cm.priority === "B") {
+          // Mini-taper: reduce volume of preceding 3 sessions by 25%
+          const idx = generatedSessions.findIndex((s) => s.id === targetSession?.id);
+          if (idx > 0) {
+            for (let k = Math.max(0, idx - 3); k < idx; k += 1) {
+              const prev = generatedSessions[k];
+              if (prev && !prev.specialRace) {
+                prev.km = Math.max(3, Math.round(prev.km * 0.75 * 10) / 10);
+                prev.goal = `${prev.goal} (Mini-descarga previa a ${cm.name})`;
+              }
+            }
+          }
+          // Make session right after a light recovery run
+          if (idx >= 0 && idx < generatedSessions.length - 1) {
+            const nextS = generatedSessions[idx + 1];
+            if (nextS && !nextS.specialRace) {
+              nextS.type = "Carrera Suave";
+              nextS.km = Math.min(nextS.km, 8);
+              nextS.goal = `Rodaje suave de recuperación post-hito (${cm.name}) · Z1–Z2`;
+            }
+          }
+        }
+      }
+      addUniqueMilestone(cm.date, `${cm.name} (${cm.distanceKm}K)`);
+    }
+  }
+
   const baseEndWeek = Math.max(2, Math.round(totalWeeks * 0.3));
   const baseLong = generatedSessions.find(
-    (s) => s.week === baseEndWeek && s.type === "Tirada Larga",
+    (s) => s.week === baseEndWeek && (s.type === "Tirada Larga" || s.type === "Trail"),
   );
   if (baseLong) addUniqueMilestone(baseLong.date, "Fin de fase Base");
 
   const peakWeekEntry = Object.entries(generatedLabels).find(([, label]) => label === "Pico");
   const peakWeekNum = peakWeekEntry ? Number(peakWeekEntry[0]) : Math.max(2, totalWeeks - 6);
   const peakLong = generatedSessions.find(
-    (s) => s.week === peakWeekNum && s.type === "Tirada Larga",
+    (s) => s.week === peakWeekNum && (s.type === "Tirada Larga" || s.type === "Trail"),
   );
   if (peakLong) addUniqueMilestone(peakLong.date, "La tirada más larga");
 
-  const testWeekNum = Math.min(totalWeeks - 1, peakWeekNum + 2);
-  const testLong = generatedSessions.find(
-    (s) => s.week === testWeekNum && s.type === "Tirada Larga",
+  addUniqueMilestone(
+    raceDate,
+    profile.raceName?.trim() ||
+      (modality === "half-marathon"
+        ? "Media Maratón Objetivo"
+        : modality === "long-trail"
+          ? "Trail Ultra Objetivo"
+          : `Maratón · Objetivo ${targetShort}`),
   );
-  if (testLong && testWeekNum !== peakWeekNum) {
-    addUniqueMilestone(testLong.date, "Simulacro a Ritmo Maratón");
-  }
-
-  addUniqueMilestone(raceDate, profile.raceName?.trim() || `Maratón · Objetivo ${targetShort}`);
   generatedMilestones.sort((a, b) => a.date.localeCompare(b.date));
 
   return finalize({

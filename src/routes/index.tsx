@@ -194,11 +194,15 @@ const blank: Result = {
 function Progress({ value, max }: { value: number; max: number }) {
   return <progress className="metric-progress" max={max || 1} value={Math.min(value, max || 1)} />;
 }
+function getTodayString(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
 const JOSE_ACCOUNT_EMAIL = "josegose2021@gmail.com";
 function Index() {
   const { user, authReady, authBusy, authError, signInWithGoogle, signOutUser, clearAuthError } =
     useFirebaseAuth();
-  const [today, setToday] = useState("2026-12-03");
+  const [today, setToday] = useState(getTodayString());
   const [selected, setSelected] = useState<number | "all">(1);
   const [filter, setFilter] = useState("Todas");
   const [results, setResults] = useState<Results>({});
