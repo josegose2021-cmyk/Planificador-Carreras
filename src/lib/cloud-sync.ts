@@ -14,7 +14,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { db, handleFirestoreError, OperationType, type User } from "@/lib/firebase";
-import { type Shoe, type ShoeUsageType } from "@/lib/shoes";
+import { isLegacyDefaultShoes, type Shoe, type ShoeUsageType } from "@/lib/shoes";
 import {
   DEFAULT_SUB4_PROFILE,
   GARMIN_RUN_TYPES as TRAINING_GARMIN_RUN_TYPES,
@@ -1212,7 +1212,12 @@ export async function seedMissingLocalStateToCloud(
     });
   }
 
-  if (cloud.shoes.length === 0 && local.shoes.length > 0) {
+  if (
+    !cloud.runnerProfile &&
+    cloud.shoes.length === 0 &&
+    local.shoes.length > 0 &&
+    !isLegacyDefaultShoes(local.shoes)
+  ) {
     for (const shoe of local.shoes) {
       const cleanId = toSafeDocId(shoe.id || `shoe-${Date.now()}`);
       ops.push({
@@ -1232,18 +1237,20 @@ export async function seedMissingLocalStateToCloud(
     }
   }
 
-  for (const [sessionId, shoeId] of Object.entries(local.shoeAssignments)) {
-    if (!cloud.shoeAssignments[sessionId] && shoeId && shoeId.trim() && sessionId.trim()) {
-      const cleanSessionId = toSafeDocId(sessionId);
-      ops.push({
-        ref: doc(db, "users", uid, "shoeAssignments", cleanSessionId),
-        data: {
-          ownerId: uid,
-          sessionId: cleanSessionId,
-          shoeId: toSafeDocId(shoeId),
-          updatedAt: serverTimestamp(),
-        },
-      });
+  if (!cloud.runnerProfile) {
+    for (const [sessionId, shoeId] of Object.entries(local.shoeAssignments)) {
+      if (!cloud.shoeAssignments[sessionId] && shoeId && shoeId.trim() && sessionId.trim()) {
+        const cleanSessionId = toSafeDocId(sessionId);
+        ops.push({
+          ref: doc(db, "users", uid, "shoeAssignments", cleanSessionId),
+          data: {
+            ownerId: uid,
+            sessionId: cleanSessionId,
+            shoeId: toSafeDocId(shoeId),
+            updatedAt: serverTimestamp(),
+          },
+        });
+      }
     }
   }
 
@@ -1697,5 +1704,43 @@ export async function saveRaceDayStrategyToCloud(uid: string, strategy: RaceDayS
     await setDoc(doc(db, path), sanitizeRaceDayStrategy(uid, strategy));
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function clearUserProgressInCloud(uid: string) {
+  const subcollections = [
+    "sessionResults",
+    "sessionMoves",
+    "sessionTypes",
+    "sessionPlanOverrides",
+    "sessionGarminTypes",
+    "crossTrainings",
+    "extraSessions",
+    "activityAssignments",
+    "activityDetails",
+    "shoes",
+    "shoeAssignments",
+  ] as const;
+
+  try {
+    const snaps = await Promise.all(
+      subcollections.map((col) =>
+        getDocs(
+          query(collection(db, `users/${uid}/${col}`), where("ownerId", "==", uid), limit(250)),
+        ),
+      ),
+    );
+    const refs = snaps.flatMap((snap) => snap.docs.map((d) => d.ref));
+    refs.push(doc(db, "users", uid, "raceDayStrategies", "current"));
+
+    for (let i = 0; i < refs.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const ref of refs.slice(i, i + 400)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}`);
   }
 }

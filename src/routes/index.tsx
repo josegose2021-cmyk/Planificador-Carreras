@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   ArrowDownToLine,
@@ -52,7 +52,7 @@ import { CurrentWeekDialog } from "@/components/current-week-dialog";
 import { OnboardingWizard } from "@/components/onboarding-wizard";
 import { PlannedSessionDialog } from "@/components/planned-session-dialog";
 import { RaceDayDialog } from "@/components/race-day-dialog";
-import { resolveShoeForSession, type Shoe } from "@/lib/shoes";
+import { isLegacyDefaultShoes, resolveShoeForSession, type Shoe } from "@/lib/shoes";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import {
   Select,
@@ -63,6 +63,7 @@ import {
 } from "@/components/ui/select";
 import {
   clearSessionMovesInCloud,
+  clearUserProgressInCloud,
   deleteSessionMoveFromCloud,
   deleteSessionPlanOverrideFromCloud,
   deleteSessionTypeFromCloud,
@@ -202,6 +203,37 @@ function getTodayString(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 const JOSE_ACCOUNT_EMAIL = "josegose2021@gmail.com";
+const USER_STORAGE_KEYS = [
+  "sub4-profile",
+  "sub4-generated-plan",
+  "sub4-results",
+  "sub4-moves",
+  "sub4-types",
+  "sub4-plan-overrides",
+  "sub4-garmin-types",
+  "sub4-cross-training",
+  "sub4-inbox",
+  "sub4-details",
+  "sub4-athlete",
+  "sub4-key",
+  "sub4-sync",
+  "sub4-shoes",
+  "sub4-shoe-assignments",
+  "sub4-race-day-strategy",
+  "sub4-jose-plan",
+  "sub4-cloud-uid",
+] as const;
+
+function clearLocalTrainingStorage() {
+  try {
+    for (const storageKey of USER_STORAGE_KEYS) {
+      localStorage.removeItem(storageKey);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function Index() {
   const { user, authReady, authBusy, authError, signInWithGoogle, signOutUser, clearAuthError } =
     useFirebaseAuth();
@@ -240,6 +272,37 @@ function Index() {
   const [raceDayOpen, setRaceDayOpen] = useState(false);
   const [cachedJosePlan, setCachedJosePlan] = useState(false);
 
+  const resetLocalTrainingState = useCallback(() => {
+    setProfile(null);
+    setProfileNameDraft("");
+    setResults({});
+    setMoves({});
+    setTypeOverrides({});
+    setPlanOverrides({});
+    setGarminRunTypes({});
+    setCrossTraining([]);
+    setInbox({ extras: [], assignments: {}, pending: [] });
+    setActivityDetails({});
+    setAthlete("");
+    setKey("");
+    setLastSync("");
+    setShoes([]);
+    setShoeAssignments({});
+    setRaceDayStrategy(null);
+    setCachedJosePlan(false);
+    setSelected(currentWeek(getTodayString()));
+    setFilter("Todas");
+    setReconfiguring(false);
+    setConfig(false);
+  }, []);
+
+  const handleSignOut = async () => {
+    clearLocalTrainingStorage();
+    resetLocalTrainingState();
+    setCloudSynced(false);
+    await signOutUser();
+  };
+
   useEffect(() => {
     if (!authReady) return;
     const email = user?.email?.toLowerCase() ?? "";
@@ -250,7 +313,7 @@ function Index() {
       } catch {
         // ignore
       }
-    } else if (email) {
+    } else {
       setCachedJosePlan(false);
       try {
         localStorage.removeItem("sub4-jose-plan");
@@ -509,7 +572,11 @@ function Index() {
         try {
           const parsed = JSON.parse(savedShoes);
           if (Array.isArray(parsed)) {
-            setShoes(parsed);
+            if (!loadedProfile && isLegacyDefaultShoes(parsed)) {
+              localStorage.removeItem("sub4-shoes");
+            } else {
+              setShoes(parsed);
+            }
           }
         } catch {
           // ignore
@@ -568,31 +635,74 @@ function Index() {
     };
     void (async () => {
       try {
+        let prevCloudUid: string | null = null;
+        let hadJoseFlag = false;
+        try {
+          prevCloudUid = localStorage.getItem("sub4-cloud-uid");
+          hadJoseFlag = localStorage.getItem("sub4-jose-plan") === "1";
+        } catch {
+          // ignore
+        }
+        const switchedAccount = Boolean(
+          (prevCloudUid && prevCloudUid !== uid) ||
+          (hadJoseFlag && user.email?.toLowerCase() !== JOSE_ACCOUNT_EMAIL),
+        );
+        if (switchedAccount) {
+          clearLocalTrainingStorage();
+          resetLocalTrainingState();
+        }
         await ensureUserProfile(user);
         const cloud = await loadCloudState(uid);
         if (cancelled) return;
         const snap = localSnapshotRef.current;
-        const uploaded = await seedMissingLocalStateToCloud(uid, cloud, {
-          profile: snap.profile,
-          results: snap.results,
-          moves: snap.moves,
-          typeOverrides: snap.typeOverrides,
-          planOverrides: snap.planOverrides,
-          garminRunTypes: snap.garminRunTypes,
-          crossTrainings: snap.crossTraining,
-          extras: snap.inbox.extras,
-          assignments: snap.inbox.assignments,
-          activityDetails: snap.activityDetails,
-          settings: {
-            athleteId: snap.athlete,
-            intervalsKey: snap.key,
-            lastSync: snap.lastSync,
-          },
-          shoes: snap.shoes,
-          shoeAssignments: snap.shoeAssignments,
-          raceDayStrategy: snap.raceDayStrategy,
-        });
+        const emptyLocalForSeed = {
+          profile: null,
+          results: {},
+          moves: {},
+          typeOverrides: {},
+          planOverrides: {},
+          garminRunTypes: {},
+          crossTrainings: [],
+          extras: [],
+          assignments: {},
+          activityDetails: {},
+          settings: { athleteId: "", intervalsKey: "", lastSync: "" },
+          shoes: [],
+          shoeAssignments: {},
+          raceDayStrategy: null,
+        };
+        const uploaded = await seedMissingLocalStateToCloud(
+          uid,
+          cloud,
+          switchedAccount
+            ? emptyLocalForSeed
+            : {
+                profile: snap.profile,
+                results: snap.results,
+                moves: snap.moves,
+                typeOverrides: snap.typeOverrides,
+                planOverrides: snap.planOverrides,
+                garminRunTypes: snap.garminRunTypes,
+                crossTrainings: snap.crossTraining,
+                extras: snap.inbox.extras,
+                assignments: snap.inbox.assignments,
+                activityDetails: snap.activityDetails,
+                settings: {
+                  athleteId: snap.athlete,
+                  intervalsKey: snap.key,
+                  lastSync: snap.lastSync,
+                },
+                shoes: snap.profile ? snap.shoes : [],
+                shoeAssignments: snap.profile ? snap.shoeAssignments : {},
+                raceDayStrategy: snap.raceDayStrategy,
+              },
+        );
         if (cancelled) return;
+        try {
+          localStorage.setItem("sub4-cloud-uid", uid);
+        } catch {
+          // ignore
+        }
         if (cloud.runnerProfile) {
           setProfile(cloud.runnerProfile);
           setProfileNameDraft(cloud.runnerProfile.name);
@@ -606,22 +716,32 @@ function Index() {
             });
             localStorage.setItem("sub4-profile", JSON.stringify(cloud.runnerProfile));
             localStorage.setItem("sub4-generated-plan", JSON.stringify(cloudGen.plan));
-            if (!snap.profile) {
+            if (switchedAccount || !snap.profile) {
               setSelected(currentWeek(snap.today, cloudGen.startDate, cloudGen.totalWeeks));
             }
           } catch {
             // ignore storage errors on cloud hydration
           }
         }
-        setResults((old) => ({ ...old, ...cloud.results }));
-        setMoves((old) => ({ ...old, ...cloud.moves }));
-        setTypeOverrides((old) => ({ ...old, ...cloud.typeOverrides }));
-        setPlanOverrides((old) => ({ ...old, ...cloud.planOverrides }));
-        setGarminRunTypes((old) => ({ ...old, ...cloud.garminRunTypes }));
+        setResults((old) => (switchedAccount ? cloud.results : { ...old, ...cloud.results }));
+        setMoves((old) => (switchedAccount ? cloud.moves : { ...old, ...cloud.moves }));
+        setTypeOverrides((old) =>
+          switchedAccount ? cloud.typeOverrides : { ...old, ...cloud.typeOverrides },
+        );
+        setPlanOverrides((old) =>
+          switchedAccount ? cloud.planOverrides : { ...old, ...cloud.planOverrides },
+        );
+        setGarminRunTypes((old) =>
+          switchedAccount ? cloud.garminRunTypes : { ...old, ...cloud.garminRunTypes },
+        );
         if (Object.keys(cloud.activityDetails).length > 0) {
-          setActivityDetails((old) => mergeActivityDetails(old, cloud.activityDetails));
+          setActivityDetails((old) =>
+            switchedAccount
+              ? cloud.activityDetails
+              : mergeActivityDetails(old, cloud.activityDetails),
+          );
         }
-        if (cloud.shoes.length > 0) {
+        if (cloud.runnerProfile || switchedAccount || cloud.shoes.length > 0) {
           setShoes(cloud.shoes);
           try {
             localStorage.setItem("sub4-shoes", JSON.stringify(cloud.shoes));
@@ -629,7 +749,11 @@ function Index() {
             // ignore
           }
         }
-        if (Object.keys(cloud.shoeAssignments).length > 0) {
+        if (
+          cloud.runnerProfile ||
+          switchedAccount ||
+          Object.keys(cloud.shoeAssignments).length > 0
+        ) {
           setShoeAssignments(cloud.shoeAssignments);
           try {
             localStorage.setItem("sub4-shoe-assignments", JSON.stringify(cloud.shoeAssignments));
@@ -641,6 +765,13 @@ function Index() {
           setRaceDayStrategy(cloud.raceDayStrategy);
           try {
             localStorage.setItem("sub4-race-day-strategy", JSON.stringify(cloud.raceDayStrategy));
+          } catch {
+            // ignore
+          }
+        } else if (switchedAccount) {
+          setRaceDayStrategy(null);
+          try {
+            localStorage.removeItem("sub4-race-day-strategy");
           } catch {
             // ignore
           }
@@ -755,7 +886,7 @@ function Index() {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [ready, authReady, user]);
+  }, [ready, authReady, user, resetLocalTrainingState]);
   useEffect(() => {
     if (ready) {
       try {
@@ -1333,6 +1464,7 @@ function Index() {
     intervalsKey: string;
     resetResults?: boolean;
   }) {
+    const isBrandNewProfile = profile === null;
     const nextGen = generateTrainingPlan(payload.profile);
     const nextAthlete = payload.athleteId.trim();
     const nextKey = payload.intervalsKey.trim();
@@ -1349,12 +1481,21 @@ function Index() {
         if (nextKey) localStorage.setItem("sub4-key", nextKey);
         else localStorage.removeItem("sub4-key");
       }
+      if (isBrandNewProfile || payload.resetResults) {
+        setShoes([]);
+        setShoeAssignments({});
+        setRaceDayStrategy(null);
+        localStorage.removeItem("sub4-shoes");
+        localStorage.removeItem("sub4-shoe-assignments");
+        localStorage.removeItem("sub4-race-day-strategy");
+      }
       if (payload.resetResults) {
         setResults({});
         setMoves({});
         setTypeOverrides({});
         setPlanOverrides({});
         setGarminRunTypes({});
+        setCrossTraining([]);
         setInbox({ extras: [], assignments: {}, pending: [] });
         setActivityDetails({});
         setLastSync("");
@@ -1363,6 +1504,7 @@ function Index() {
         localStorage.removeItem("sub4-types");
         localStorage.removeItem("sub4-plan-overrides");
         localStorage.removeItem("sub4-garmin-types");
+        localStorage.removeItem("sub4-cross-training");
         localStorage.removeItem("sub4-inbox");
         localStorage.removeItem("sub4-details");
         localStorage.removeItem("sub4-sync");
@@ -1371,16 +1513,26 @@ function Index() {
       setNotice("No se pudieron guardar todos los datos en el navegador.");
     }
     if (user?.uid && user.emailVerified) {
-      void saveRunnerProfileToCloud(user.uid, payload.profile).catch((err) =>
-        setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
-      );
-      if (nextAthlete || nextKey || reconfiguring) {
-        void savePrivateSettingsToCloud(user.uid, {
-          athleteId: nextAthlete || athlete,
-          intervalsKey: nextKey || key,
-          lastSync: payload.resetResults ? "" : lastSync,
-        }).catch((err) => setFatalCloudError(err instanceof Error ? err : new Error(String(err))));
-      }
+      const uid = user.uid;
+      const reportErr = (err: unknown) =>
+        setFatalCloudError(err instanceof Error ? err : new Error(String(err)));
+      void (async () => {
+        try {
+          if (payload.resetResults) {
+            await clearUserProgressInCloud(uid);
+          }
+          await saveRunnerProfileToCloud(uid, payload.profile);
+          if (nextAthlete || nextKey || reconfiguring) {
+            await savePrivateSettingsToCloud(uid, {
+              athleteId: nextAthlete || athlete,
+              intervalsKey: nextKey || key,
+              lastSync: payload.resetResults ? "" : lastSync,
+            });
+          }
+        } catch (err) {
+          reportErr(err);
+        }
+      })();
     }
     setProfile(payload.profile);
     setProfileNameDraft(payload.profile.name);
@@ -1572,7 +1724,7 @@ function Index() {
             <Button
               variant="ghost"
               className="config-button"
-              onClick={() => void signOutUser()}
+              onClick={() => void handleSignOut()}
               disabled={authBusy}
               title={`Conectado como ${user.email ?? user.displayName ?? "tu cuenta"}. Pulsa para cerrar sesión.`}
             >

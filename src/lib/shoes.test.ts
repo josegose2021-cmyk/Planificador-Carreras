@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { computeShoeKilometers, resolveShoeForSession, type Shoe } from "./shoes";
+import {
+  computeShoeKilometers,
+  DEFAULT_SHOES,
+  isLegacyDefaultShoes,
+  resolveShoeForSession,
+  type Shoe,
+} from "./shoes";
 
 const joseShoes: Shoe[] = [
   {
@@ -142,5 +148,14 @@ describe("Reglas de zapatillas automáticas", () => {
     expect(kmMap.get("hoka-2025")).toBeCloseTo(8.5);
     expect(kmMap.get("hoka-2026")).toBeCloseTo(26.6);
     expect(kmMap.get("trabuco")).toBeCloseTo(19.3);
+  });
+
+  it("detecta únicamente el conjunto heredado DEFAULT_SHOES", () => {
+    expect(isLegacyDefaultShoes(DEFAULT_SHOES)).toBe(true);
+    expect(isLegacyDefaultShoes([])).toBe(false);
+    expect(isLegacyDefaultShoes(joseShoes)).toBe(false);
+    expect(isLegacyDefaultShoes([{ ...DEFAULT_SHOES[0]!, initialKm: 12 }, DEFAULT_SHOES[1]!])).toBe(
+      false,
+    );
   });
 });

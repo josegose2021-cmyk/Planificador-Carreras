@@ -25,6 +25,21 @@ export const DEFAULT_SHOES: Shoe[] = [
   },
 ];
 
+export function isLegacyDefaultShoes(shoes: Shoe[]): boolean {
+  if (shoes.length !== DEFAULT_SHOES.length) return false;
+  return DEFAULT_SHOES.every((def, idx) => {
+    const cur = shoes[idx];
+    return (
+      Boolean(cur) &&
+      cur.id === def.id &&
+      cur.name === def.name &&
+      cur.initialKm === def.initialKm &&
+      cur.limitKm === def.limitKm &&
+      cur.usageType === def.usageType
+    );
+  });
+}
+
 export function getShoeStatus(
   km: number,
   limit: number,

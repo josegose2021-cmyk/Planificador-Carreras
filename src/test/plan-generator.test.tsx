@@ -384,4 +384,41 @@ describe("Cabecera del Dashboard y edición de Nombre del corredor", () => {
       gels: 3,
     });
   });
+
+  it("no arrastra zapatillas Hoka ni Trabuco previas de localStorage al crear un perfil nuevo", () => {
+    if (!("ResizeObserver" in globalThis)) {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+    localStorage.clear();
+    localStorage.setItem(
+      "sub4-shoes",
+      JSON.stringify([
+        { id: "hoka-2025", name: "Hoka 2025", initialKm: 100, limitKm: 750, usageType: "daily" },
+        { id: "trabuco", name: "Trabuco", initialKm: 50, limitKm: 750, usageType: "trail" },
+      ]),
+    );
+
+    const Dashboard = Route.options.component;
+    if (!Dashboard) throw new Error("Missing dashboard component");
+
+    render(<Dashboard />);
+
+    fireEvent.change(screen.getByPlaceholderText("Ej. Carlos"), { target: { value: "Nuevo" } });
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Crear mi plan/i }));
+
+    expect(
+      screen.getByText(/No hay zapatillas configuradas\. Haz clic en "Gestionar zapatillas"/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Hoka 2025/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Trabuco/i)).not.toBeInTheDocument();
+  });
 });
