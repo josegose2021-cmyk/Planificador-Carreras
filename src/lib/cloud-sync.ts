@@ -31,6 +31,8 @@ import {
   type GarminRunType,
   type GarminRunTypeOverrides,
   type Moves,
+  type RaceDayStrategy,
+  type RacePacingStrategy,
   type RecentRaceDistance,
   type Result,
   type Results,
@@ -71,6 +73,7 @@ export interface CloudState {
   settings: CloudSettings | null;
   shoes: Shoe[];
   shoeAssignments: Record<string, string>;
+  raceDayStrategy: RaceDayStrategy | null;
 }
 
 export function toSafeDocId(rawId: string): string {
@@ -215,6 +218,40 @@ function sanitizeSettings(uid: string, settings: CloudSettings) {
     intervalsKey: settings.intervalsKey.trim().slice(0, 256),
     lastSync: settings.lastSync.slice(0, 64),
     updatedAt: serverTimestamp(),
+  };
+}
+
+export function toRaceDayStrategyFields(uid: string, strategy: RaceDayStrategy) {
+  const pacing: RacePacingStrategy = strategy.strategy === "negative" ? "negative" : "constant";
+  return {
+    ownerId: uid,
+    strategyId: "current",
+    targetTime:
+      String(strategy.targetTime ?? "04:00:00")
+        .trim()
+        .slice(0, 16) || "04:00:00",
+    strategy: pacing,
+    gels: clamp(Math.round(Number(strategy.gels) || 1), 1, 20),
+  };
+}
+
+function sanitizeRaceDayStrategy(uid: string, strategy: RaceDayStrategy) {
+  return {
+    ...toRaceDayStrategyFields(uid, strategy),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export function parseRaceDayStrategyDoc(data: Record<string, unknown>): RaceDayStrategy | null {
+  const targetTime = String(data["targetTime"] ?? "").trim();
+  if (!targetTime) return null;
+  const strategy: RacePacingStrategy = data["strategy"] === "negative" ? "negative" : "constant";
+  const gelsRaw = Number(data["gels"]);
+  const gels = Number.isFinite(gelsRaw) ? clamp(Math.round(gelsRaw), 1, 20) : 1;
+  return {
+    targetTime: targetTime.slice(0, 16),
+    strategy,
+    gels,
   };
 }
 
@@ -554,6 +591,7 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
   const settingsPath = `users/${uid}/privateSettings/intervals`;
   const shoesPath = `users/${uid}/shoes`;
   const shoeAssignmentsPath = `users/${uid}/shoeAssignments`;
+  const raceDayStrategyPath = `users/${uid}/raceDayStrategies/current`;
 
   const [
     runnerProfileSnap,
@@ -569,6 +607,7 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     settingsSnap,
     shoesSnap,
     shoeAssignmentsSnap,
+    raceDayStrategySnap,
   ] = await Promise.all([
     getDoc(doc(db, runnerProfilePath)).catch((err) =>
       handleFirestoreError(err, OperationType.GET, runnerProfilePath),
@@ -609,6 +648,9 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     getDocs(
       query(collection(db, shoeAssignmentsPath), where("ownerId", "==", uid), limit(250)),
     ).catch((err) => handleFirestoreError(err, OperationType.LIST, shoeAssignmentsPath)),
+    getDoc(doc(db, raceDayStrategyPath)).catch((err) =>
+      handleFirestoreError(err, OperationType.GET, raceDayStrategyPath),
+    ),
   ]);
 
   const results: Results = {};
@@ -736,6 +778,9 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
   const runnerProfile = runnerProfileSnap.exists()
     ? parseRunnerProfileDoc(runnerProfileSnap.data())
     : null;
+  const raceDayStrategy = raceDayStrategySnap.exists()
+    ? parseRaceDayStrategyDoc(raceDayStrategySnap.data())
+    : null;
 
   return {
     runnerProfile,
@@ -751,6 +796,7 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     settings,
     shoes,
     shoeAssignments,
+    raceDayStrategy,
   };
 }
 
@@ -770,6 +816,7 @@ export function subscribeCloudState(
     onSettings: (settings: CloudSettings) => void;
     onShoes: (shoes: Shoe[]) => void;
     onShoeAssignments: (assignments: Record<string, string>) => void;
+    onRaceDayStrategy?: (strategy: RaceDayStrategy) => void;
   },
   onError: (err: unknown) => void,
 ): Unsubscribe {
@@ -1105,6 +1152,25 @@ export function subscribeCloudState(
     ),
   );
 
+  const raceDayStrategyPath = `users/${uid}/raceDayStrategies/current`;
+  unsubs.push(
+    onSnapshot(
+      doc(db, raceDayStrategyPath),
+      (snap) => {
+        if (!snap.exists()) return;
+        const parsed = parseRaceDayStrategyDoc(snap.data());
+        if (parsed) callbacks.onRaceDayStrategy?.(parsed);
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.GET, raceDayStrategyPath);
+        } catch (wrapped) {
+          onError(wrapped);
+        }
+      },
+    ),
+  );
+
   return () => {
     for (const unsub of unsubs) unsub();
   };
@@ -1127,6 +1193,7 @@ export async function seedMissingLocalStateToCloud(
     settings: CloudSettings;
     shoes: Shoe[];
     shoeAssignments: Record<string, string>;
+    raceDayStrategy?: RaceDayStrategy | null;
   },
 ): Promise<number> {
   const ops: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
@@ -1135,6 +1202,13 @@ export async function seedMissingLocalStateToCloud(
     ops.push({
       ref: doc(db, "users", uid, "runnerProfiles", "current"),
       data: sanitizeRunnerProfile(uid, local.profile),
+    });
+  }
+
+  if (!cloud.raceDayStrategy && local.raceDayStrategy) {
+    ops.push({
+      ref: doc(db, "users", uid, "raceDayStrategies", "current"),
+      data: sanitizeRaceDayStrategy(uid, local.raceDayStrategy),
     });
   }
 
@@ -1614,5 +1688,14 @@ export async function saveShoeAssignmentToCloud(uid: string, sessionId: string, 
     }
   } catch (error) {
     handleFirestoreError(error, shoeId ? OperationType.WRITE : OperationType.DELETE, path);
+  }
+}
+
+export async function saveRaceDayStrategyToCloud(uid: string, strategy: RaceDayStrategy) {
+  const path = `users/${uid}/raceDayStrategies/current`;
+  try {
+    await setDoc(doc(db, path), sanitizeRaceDayStrategy(uid, strategy));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

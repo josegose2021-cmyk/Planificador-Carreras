@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { OnboardingWizard } from "@/components/onboarding-wizard";
+import { RaceDayDialog } from "@/components/race-day-dialog";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import { Route } from "@/routes/index";
 import {
@@ -350,5 +351,37 @@ describe("Cabecera del Dashboard y edición de Nombre del corredor", () => {
     expect(screen.getByText("21,097 km")).toBeInTheDocument();
     expect(screen.getByText(/LA MEDIA MARATÓN TE ESPERA EN/i)).toBeInTheDocument();
     expect(screen.queryByText("42,195 km")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/No hay zapatillas configuradas\. Haz clic en "Gestionar zapatillas"/i),
+    ).toBeInTheDocument();
+  });
+
+  it("permite elegir desde 1 gel en la Estrategia Día D y conserva la selección guardada", () => {
+    const onSaveStrategy = vi.fn();
+    render(
+      <RaceDayDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        defaultTargetTime="01:45:00"
+        modality="half-marathon"
+        savedStrategy={{ targetTime: "01:44:00", strategy: "negative", gels: 1 }}
+        onSaveStrategy={onSaveStrategy}
+      />,
+    );
+
+    expect(screen.getByDisplayValue("01:44:00")).toBeInTheDocument();
+    expect(screen.getByText("G1")).toBeInTheDocument();
+    expect(screen.queryByText("G2")).not.toBeInTheDocument();
+
+    const gelsTrigger = screen.getByLabelText("Número de Geles");
+    fireEvent.click(gelsTrigger);
+    expect(screen.getByRole("option", { name: "1 Gel" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "3 Geles" }));
+
+    expect(onSaveStrategy).toHaveBeenCalledWith({
+      targetTime: "01:44:00",
+      strategy: "negative",
+      gels: 3,
+    });
   });
 });

@@ -694,6 +694,42 @@
         }
       },
       "required": ["ownerId", "sessionId", "shoeId", "updatedAt"]
+    },
+    "RaceDayStrategyDoc": {
+      "title": "RaceDayStrategyDoc",
+      "description": "Persisted race day pacing strategy and gel plan for the runner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "strategyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "targetTime": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "strategy": {
+          "type": "string",
+          "enum": ["constant", "negative"]
+        },
+        "gels": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "strategyId", "targetTime", "strategy", "gels", "updatedAt"]
     }
   },
   "firestore": {
@@ -780,6 +816,12 @@
         "$ref": "#/entities/ShoeAssignment"
       },
       "description": "Shoe assignments for running sessions."
+    },
+    "/users/{userId}/raceDayStrategies/{docId}": {
+      "schema": {
+        "$ref": "#/entities/RaceDayStrategyDoc"
+      },
+      "description": "Persisted race day pacing and gel nutrition strategy."
     }
   }
 }

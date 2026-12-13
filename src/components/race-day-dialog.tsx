@@ -18,31 +18,62 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import type { TargetModality } from "@/lib/training";
+import type { RaceDayStrategy, RacePacingStrategy, TargetModality } from "@/lib/training";
+
+const GEL_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export function RaceDayDialog({
   open,
   onOpenChange,
   defaultTargetTime = "04:00:00",
   modality = "marathon",
+  savedStrategy,
+  onSaveStrategy,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultTargetTime?: string;
   modality?: TargetModality;
+  savedStrategy?: RaceDayStrategy | null;
+  onSaveStrategy?: (next: RaceDayStrategy) => void;
 }) {
   const isHalf = modality === "half-marathon";
   const isTrail = modality === "long-trail";
-  const [targetTimeStr, setTargetTimeStr] = useState(defaultTargetTime);
-  const [strategy, setStrategy] = useState<"constant" | "negative">("constant");
-  const [gelCount, setGelCount] = useState<number>(isHalf ? 2 : 5);
+  const [targetTimeStr, setTargetTimeStr] = useState(
+    savedStrategy?.targetTime || defaultTargetTime,
+  );
+  const [strategy, setStrategy] = useState<RacePacingStrategy>(
+    savedStrategy?.strategy ?? "constant",
+  );
+  const [gelCount, setGelCount] = useState<number>(savedStrategy?.gels ?? (isHalf ? 2 : 5));
 
   useEffect(() => {
-    if (open && defaultTargetTime) {
-      setTargetTimeStr(defaultTargetTime);
-      setGelCount(isHalf ? 2 : 5);
+    if (open) {
+      setTargetTimeStr(savedStrategy?.targetTime || defaultTargetTime);
+      setStrategy(savedStrategy?.strategy ?? "constant");
+      setGelCount(savedStrategy?.gels ?? (isHalf ? 2 : 5));
     }
-  }, [open, defaultTargetTime, isHalf]);
+  }, [open, defaultTargetTime, isHalf, savedStrategy]);
+
+  const commitStrategy = (patch?: Partial<RaceDayStrategy>) => {
+    if (!onSaveStrategy) return;
+    const nextTargetTime = (patch?.targetTime ?? targetTimeStr).trim() || defaultTargetTime;
+    const nextStrategy = patch?.strategy ?? strategy;
+    const nextGels = Math.max(1, Math.min(20, Math.round(patch?.gels ?? gelCount)));
+    if (
+      savedStrategy &&
+      savedStrategy.targetTime === nextTargetTime &&
+      savedStrategy.strategy === nextStrategy &&
+      savedStrategy.gels === nextGels
+    ) {
+      return;
+    }
+    onSaveStrategy({
+      targetTime: nextTargetTime,
+      strategy: nextStrategy,
+      gels: nextGels,
+    });
+  };
 
   // Parse targetTimeStr (HH:MM:SS or MM:SS) to total seconds
   const parseSeconds = (str: string): number => {
@@ -143,7 +174,13 @@ export function RaceDayDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) commitStrategy();
+        onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto border-border bg-card p-6 text-foreground">
         <DialogHeader className="space-y-2 text-left">
           <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold tracking-[1.2px] uppercase">
@@ -174,6 +211,7 @@ export function RaceDayDialog({
             <Input
               value={targetTimeStr}
               onChange={(e) => setTargetTimeStr(e.target.value)}
+              onBlur={() => commitStrategy()}
               placeholder="03:58:00"
               className="mt-1 h-8 text-xs font-semibold"
             />
@@ -182,7 +220,11 @@ export function RaceDayDialog({
             <Label className="text-[11px] text-muted-foreground">Estrategia de Ritmo</Label>
             <Select
               value={strategy}
-              onValueChange={(val) => setStrategy(val as "constant" | "negative")}
+              onValueChange={(val) => {
+                const next = val as RacePacingStrategy;
+                setStrategy(next);
+                commitStrategy({ strategy: next });
+              }}
             >
               <SelectTrigger className="mt-1 h-8 text-xs">
                 <SelectValue />
@@ -195,15 +237,23 @@ export function RaceDayDialog({
           </div>
           <div>
             <Label className="text-[11px] text-muted-foreground">Número de Geles</Label>
-            <Select value={String(gelCount)} onValueChange={(val) => setGelCount(Number(val))}>
-              <SelectTrigger className="mt-1 h-8 text-xs">
+            <Select
+              value={String(gelCount)}
+              onValueChange={(val) => {
+                const next = Number(val);
+                setGelCount(next);
+                commitStrategy({ gels: next });
+              }}
+            >
+              <SelectTrigger aria-label="Número de Geles" className="mt-1 h-8 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="4">4 Geles</SelectItem>
-                <SelectItem value="5">5 Geles</SelectItem>
-                <SelectItem value="6">6 Geles</SelectItem>
-                <SelectItem value="7">7 Geles</SelectItem>
+                {GEL_OPTIONS.map((count) => (
+                  <SelectItem key={count} value={String(count)}>
+                    {count} {count === 1 ? "Gel" : "Geles"}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

@@ -66,6 +66,12 @@ export interface SessionPlanOverride {
 }
 export type SessionPlanOverrides = Record<string, SessionPlanOverride>;
 export type TargetModality = "half-marathon" | "marathon" | "long-trail";
+export type RacePacingStrategy = "constant" | "negative";
+export interface RaceDayStrategy {
+  targetTime: string;
+  strategy: RacePacingStrategy;
+  gels: number;
+}
 export type MilestonePriority = "B" | "C";
 export interface CustomMilestone {
   id: string;

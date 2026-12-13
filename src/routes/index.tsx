@@ -52,7 +52,7 @@ import { CurrentWeekDialog } from "@/components/current-week-dialog";
 import { OnboardingWizard } from "@/components/onboarding-wizard";
 import { PlannedSessionDialog } from "@/components/planned-session-dialog";
 import { RaceDayDialog } from "@/components/race-day-dialog";
-import { DEFAULT_SHOES, resolveShoeForSession, type Shoe } from "@/lib/shoes";
+import { resolveShoeForSession, type Shoe } from "@/lib/shoes";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import {
   Select,
@@ -73,6 +73,7 @@ import {
   saveCrossTrainingToCloud,
   saveExtraSessionToCloud,
   savePrivateSettingsToCloud,
+  saveRaceDayStrategyToCloud,
   saveRunnerProfileToCloud,
   saveSessionGarminTypeToCloud,
   saveSessionMoveToCloud,
@@ -112,6 +113,7 @@ import {
   type ActivityDetail,
   type ActivityDetails,
   type MilestoneSpec,
+  type RaceDayStrategy,
   type RunnerProfile,
   type TargetModality,
   zone,
@@ -232,8 +234,9 @@ function Index() {
   const [lastSync, setLastSync] = useState("");
   const [editing, setEditing] = useState<Session | null>(null);
   const [tab, setTab] = useState("Resumen");
-  const [shoes, setShoes] = useState<Shoe[]>(DEFAULT_SHOES);
+  const [shoes, setShoes] = useState<Shoe[]>([]);
   const [shoeAssignments, setShoeAssignments] = useState<Record<string, string>>({});
+  const [raceDayStrategy, setRaceDayStrategy] = useState<RaceDayStrategy | null>(null);
   const [raceDayOpen, setRaceDayOpen] = useState(false);
   const [cachedJosePlan, setCachedJosePlan] = useState(false);
 
@@ -275,6 +278,15 @@ function Index() {
     }
   }, [shoeAssignments, ready]);
 
+  useEffect(() => {
+    if (!ready || !raceDayStrategy) return;
+    try {
+      localStorage.setItem("sub4-race-day-strategy", JSON.stringify(raceDayStrategy));
+    } catch {
+      // ignore
+    }
+  }, [raceDayStrategy, ready]);
+
   const handleSaveShoes = (nextShoes: Shoe[]) => {
     setShoes(nextShoes);
     try {
@@ -282,9 +294,9 @@ function Index() {
     } catch {
       // ignore
     }
-    if (cloudSynced && user) {
+    if (user?.uid && user.emailVerified) {
       void saveShoesToCloud(user.uid, nextShoes).catch((err) => {
-        console.error("Error al guardar zapatillas en la nube:", err);
+        setFatalCloudError(err instanceof Error ? err : new Error(String(err)));
       });
     }
   };
@@ -299,9 +311,23 @@ function Index() {
       }
       return next;
     });
-    if (cloudSynced && user) {
+    if (user?.uid && user.emailVerified) {
       void saveShoeAssignmentToCloud(user.uid, sessionId, shoeId).catch((err) => {
-        console.error("Error al guardar asignación de zapatillas en la nube:", err);
+        setFatalCloudError(err instanceof Error ? err : new Error(String(err)));
+      });
+    }
+  };
+
+  const handleSaveRaceDayStrategy = (nextStrategy: RaceDayStrategy) => {
+    setRaceDayStrategy(nextStrategy);
+    try {
+      localStorage.setItem("sub4-race-day-strategy", JSON.stringify(nextStrategy));
+    } catch {
+      // ignore
+    }
+    if (user?.uid && user.emailVerified) {
+      void saveRaceDayStrategyToCloud(user.uid, nextStrategy).catch((err) => {
+        setFatalCloudError(err instanceof Error ? err : new Error(String(err)));
       });
     }
   };
@@ -331,6 +357,7 @@ function Index() {
     lastSync,
     shoes,
     shoeAssignments,
+    raceDayStrategy,
   });
   localSnapshotRef.current = {
     today,
@@ -348,6 +375,7 @@ function Index() {
     lastSync,
     shoes,
     shoeAssignments,
+    raceDayStrategy,
   };
   if (fatalCloudError) throw fatalCloudError;
   useEffect(() => {
@@ -480,7 +508,7 @@ function Index() {
       if (savedShoes) {
         try {
           const parsed = JSON.parse(savedShoes);
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
             setShoes(parsed);
           }
         } catch {
@@ -493,6 +521,28 @@ function Index() {
           const parsed = JSON.parse(savedAssignments);
           if (parsed && typeof parsed === "object") {
             setShoeAssignments(parsed);
+          }
+        } catch {
+          // ignore
+        }
+      }
+      const savedRaceDay = localStorage.getItem("sub4-race-day-strategy");
+      if (savedRaceDay) {
+        try {
+          const parsed = JSON.parse(savedRaceDay) as Partial<RaceDayStrategy> | null;
+          if (
+            parsed &&
+            typeof parsed === "object" &&
+            typeof parsed.targetTime === "string" &&
+            parsed.targetTime.trim() &&
+            typeof parsed.gels === "number" &&
+            Number.isFinite(parsed.gels)
+          ) {
+            setRaceDayStrategy({
+              targetTime: parsed.targetTime.trim().slice(0, 16),
+              strategy: parsed.strategy === "negative" ? "negative" : "constant",
+              gels: Math.max(1, Math.min(20, Math.round(parsed.gels))),
+            });
           }
         } catch {
           // ignore
@@ -540,6 +590,7 @@ function Index() {
           },
           shoes: snap.shoes,
           shoeAssignments: snap.shoeAssignments,
+          raceDayStrategy: snap.raceDayStrategy,
         });
         if (cancelled) return;
         if (cloud.runnerProfile) {
@@ -582,6 +633,14 @@ function Index() {
           setShoeAssignments(cloud.shoeAssignments);
           try {
             localStorage.setItem("sub4-shoe-assignments", JSON.stringify(cloud.shoeAssignments));
+          } catch {
+            // ignore
+          }
+        }
+        if (cloud.raceDayStrategy) {
+          setRaceDayStrategy(cloud.raceDayStrategy);
+          try {
+            localStorage.setItem("sub4-race-day-strategy", JSON.stringify(cloud.raceDayStrategy));
           } catch {
             // ignore
           }
@@ -657,6 +716,14 @@ function Index() {
               setShoeAssignments(nextAssignments);
               try {
                 localStorage.setItem("sub4-shoe-assignments", JSON.stringify(nextAssignments));
+              } catch {
+                // ignore
+              }
+            },
+            onRaceDayStrategy: (nextStrategy) => {
+              setRaceDayStrategy(nextStrategy);
+              try {
+                localStorage.setItem("sub4-race-day-strategy", JSON.stringify(nextStrategy));
               } catch {
                 // ignore
               }
@@ -2344,6 +2411,8 @@ function Index() {
               : "04:00:00")
         }
         modality={activeProfile.modality}
+        savedStrategy={raceDayStrategy}
+        onSaveStrategy={handleSaveRaceDayStrategy}
       />
       <AccumulatedKmDialog
         open={kmDialogOpen}

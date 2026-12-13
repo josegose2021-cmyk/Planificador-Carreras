@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2, Shoe as ShoeIcon, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -36,9 +36,12 @@ export function ShoesDialog({
   const [limitKm, setLimitKm] = useState("750");
   const [usageType, setUsageType] = useState<ShoeUsageType>("daily");
 
+  const [dirty, setDirty] = useState(false);
+
   useEffect(() => {
     if (open) {
       setList(shoes);
+      setDirty(false);
     }
   }, [open, shoes]);
 
@@ -54,6 +57,7 @@ export function ShoesDialog({
     };
     const updated = [...list, newShoe];
     setList(updated);
+    setDirty(false);
     onSaveShoes(updated);
     setName("");
     setInitialKm("0");
@@ -64,17 +68,30 @@ export function ShoesDialog({
   const handleDelete = (id: string) => {
     const updated = list.filter((s) => s.id !== id);
     setList(updated);
+    setDirty(false);
     onSaveShoes(updated);
   };
 
   const handleUpdateField = (id: string, field: keyof Shoe, value: string | number) => {
     const updated = list.map((s) => (s.id === id ? { ...s, [field]: value } : s));
     setList(updated);
-    onSaveShoes(updated);
+    setDirty(true);
+  };
+
+  const flushChanges = (nextList = list) => {
+    if (!dirty) return;
+    setDirty(false);
+    onSaveShoes(nextList);
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) flushChanges();
+        onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent className="max-h-[88vh] max-w-xl overflow-y-auto border-border bg-card p-6 text-foreground">
         <DialogHeader className="space-y-2 text-left">
           <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold tracking-[1.2px] uppercase">
@@ -199,6 +216,7 @@ export function ShoesDialog({
                         onChange={(e) =>
                           handleUpdateField(shoe.id, "limitKm", Number(e.target.value) || 750)
                         }
+                        onBlur={() => flushChanges()}
                         className="w-16 rounded border border-border bg-background px-1 py-0.5 text-xs text-foreground"
                       />{" "}
                       km
@@ -211,6 +229,7 @@ export function ShoesDialog({
                         onChange={(e) =>
                           handleUpdateField(shoe.id, "initialKm", Number(e.target.value) || 0)
                         }
+                        onBlur={() => flushChanges()}
                         className="w-16 rounded border border-border bg-background px-1 py-0.5 text-xs text-foreground"
                       />{" "}
                       km

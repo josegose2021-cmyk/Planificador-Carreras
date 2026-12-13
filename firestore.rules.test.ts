@@ -81,4 +81,10 @@ export const dirtyDozenCases = [
     operation: "create",
     payload: { route: Array.from({ length: 251 }, () => ({ lat: 40.4, lng: -3.7 })) },
   },
+  {
+    name: "race_day_strategy_invalid_gels",
+    path: "/users/u1/raceDayStrategies/current",
+    operation: "create",
+    payload: { gels: 0, strategy: "constant", targetTime: "04:00:00" },
+  },
 ] as const;

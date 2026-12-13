@@ -307,6 +307,17 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidRaceDayStrategy(data) {
+      return data.keys().hasAll(['ownerId', 'strategyId', 'targetTime', 'strategy', 'gels', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'strategyId', 'targetTime', 'strategy', 'gels', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.strategyId is string && data.strategyId.size() >= 1 && data.strategyId.size() <= 128 &&
+        data.targetTime is string && data.targetTime.size() >= 1 && data.targetTime.size() <= 16 &&
+        data.strategy in ['constant', 'negative'] &&
+        data.gels is number && data.gels >= 1 && data.gels <= 20 &&
+        data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -623,6 +634,28 @@ service cloud.firestore {
           incoming().sessionId == existing().sessionId &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['shoeId', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /raceDayStrategies/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidRaceDayStrategy(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidRaceDayStrategy(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().strategyId == existing().strategyId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['targetTime', 'strategy', 'gels', 'updatedAt']);
         allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
       }
     }

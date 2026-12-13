@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseRunnerProfileDoc, toRunnerProfileFields } from "@/lib/cloud-sync";
+import {
+  parseRaceDayStrategyDoc,
+  parseRunnerProfileDoc,
+  toRaceDayStrategyFields,
+  toRunnerProfileFields,
+} from "@/lib/cloud-sync";
 import { DEFAULT_SUB4_PROFILE, type RunnerProfile } from "@/lib/training";
 
 describe("cloud runner profile serialization", () => {
@@ -96,5 +101,30 @@ describe("cloud runner profile serialization", () => {
 
   it("returns null when parsing a document with an invalid raceDate", () => {
     expect(parseRunnerProfileDoc({ name: "Luis", raceDate: "invalid" })).toBeNull();
+  });
+
+  it("serializes and parses race day strategy preserving gels >= 1", () => {
+    const fields = toRaceDayStrategyFields("user-1", {
+      targetTime: "01:42:00",
+      strategy: "negative",
+      gels: 1,
+    });
+    expect(fields.ownerId).toBe("user-1");
+    expect(fields.strategyId).toBe("current");
+    expect(fields.gels).toBe(1);
+    expect(fields.strategy).toBe("negative");
+
+    expect(parseRaceDayStrategyDoc(fields)).toEqual({
+      targetTime: "01:42:00",
+      strategy: "negative",
+      gels: 1,
+    });
+
+    const clamped = toRaceDayStrategyFields("user-1", {
+      targetTime: "03:55:00",
+      strategy: "constant",
+      gels: 0,
+    });
+    expect(clamped.gels).toBe(1);
   });
 });
