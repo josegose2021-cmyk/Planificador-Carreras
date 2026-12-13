@@ -260,4 +260,82 @@ describe("ActivityCalendar", () => {
     // Selected day is today (2026-11-30) by default, showing the running activity
     expect(screen.getByText("Sin zapatilla")).toBeInTheDocument();
   });
+
+  it("calcula la constancia mensual según los días transcurridos hasta hoy en el mes actual, mes completo en pasados y sin iniciar en futuros", () => {
+    const decCross: CrossTraining[] = [
+      {
+        id: "c-1",
+        date: "2026-12-01",
+        category: "gym",
+        type: "Strength",
+        seconds: 3600,
+        km: 0,
+        hr: 120,
+        calories: 300,
+        source: "manual",
+      },
+      {
+        id: "c-2",
+        date: "2026-12-05",
+        category: "bike",
+        type: "Ride",
+        seconds: 3600,
+        km: 25,
+        hr: 130,
+        calories: 400,
+        source: "manual",
+      },
+      {
+        id: "c-3",
+        date: "2026-12-10",
+        category: "other",
+        type: "Pádel",
+        seconds: 3600,
+        km: 0,
+        hr: 135,
+        calories: 450,
+        source: "manual",
+      },
+      {
+        id: "c-nov",
+        date: "2026-11-20",
+        category: "gym",
+        type: "Strength",
+        seconds: 3600,
+        km: 0,
+        hr: 120,
+        calories: 300,
+        source: "manual",
+      },
+    ];
+
+    render(
+      <ActivityCalendar
+        sessions={[]}
+        results={{}}
+        crossTraining={decCross}
+        activityDetails={{}}
+        garminRunTypes={{}}
+        shoes={[]}
+        shoeAssignments={{}}
+        onAssignShoe={vi.fn()}
+        today="2026-12-10"
+      />,
+    );
+
+    // Mes actual (diciembre, día 10): 3 días activos / 10 días = 30%
+    expect(screen.getByText(/\/ 10 días/)).toBeInTheDocument();
+    expect(screen.getByText("30% constancia mensual (hasta hoy, día 10)")).toBeInTheDocument();
+
+    // Mes pasado (noviembre, 30 días): 1 día activo / 30 días = 3%
+    fireEvent.click(screen.getByRole("button", { name: /mes anterior/i }));
+    expect(screen.getByText(/\/ 30 días/)).toBeInTheDocument();
+    expect(screen.getByText("3% constancia mensual")).toBeInTheDocument();
+
+    // Mes futuro (enero 2027, sin iniciar)
+    fireEvent.click(screen.getByRole("button", { name: /mes actual/i }));
+    fireEvent.click(screen.getByRole("button", { name: /mes siguiente/i }));
+    expect(screen.getByText(/\/ 31 días/)).toBeInTheDocument();
+    expect(screen.getByText("Mes aún no iniciado")).toBeInTheDocument();
+  });
 });

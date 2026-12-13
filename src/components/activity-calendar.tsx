@@ -222,6 +222,21 @@ export function ActivityCalendar({
   // Calculate monthly metrics for current month
   const monthKeyPrefix = `${year}-${String(month + 1).padStart(2, "0")}`;
   const totalDaysInMonth = new Date(year, month + 1, 0).getDate();
+  const todayPrefix = today.slice(0, 7);
+  const todayDayNum = Number(today.slice(8, 10));
+  const isCurrentTodayMonth = monthKeyPrefix === todayPrefix;
+  const isFutureMonth = monthKeyPrefix > todayPrefix;
+  const elapsedDaysInMonth = isFutureMonth
+    ? 0
+    : isCurrentTodayMonth
+      ? Math.max(
+          1,
+          Math.min(
+            totalDaysInMonth,
+            Number.isFinite(todayDayNum) && todayDayNum > 0 ? todayDayNum : 1,
+          ),
+        )
+      : totalDaysInMonth;
 
   const monthStats = useMemo(() => {
     let runKm = 0;
@@ -253,6 +268,11 @@ export function ActivityCalendar({
       activeDays: activeDaysSet.size,
     };
   }, [activitiesByDate, monthKeyPrefix]);
+
+  const consistencyPct =
+    elapsedDaysInMonth > 0
+      ? Math.min(100, Math.round((monthStats.activeDays / elapsedDaysInMonth) * 100))
+      : 0;
 
   // Calendar grid computation
   const calendarDays = useMemo(() => {
@@ -441,11 +461,15 @@ export function ActivityCalendar({
           <div className="mt-1 text-lg font-bold text-foreground">
             {monthStats.activeDays}{" "}
             <small className="text-xs font-normal text-muted-foreground">
-              / {totalDaysInMonth} días
+              / {isFutureMonth ? totalDaysInMonth : elapsedDaysInMonth} días
             </small>
           </div>
           <div className="mt-0.5 text-[10px] text-muted-foreground">
-            {Math.round((monthStats.activeDays / totalDaysInMonth) * 100)}% constancia mensual
+            {isFutureMonth
+              ? "Mes aún no iniciado"
+              : `${consistencyPct}% constancia mensual${
+                  isCurrentTodayMonth ? ` (hasta hoy, día ${elapsedDaysInMonth})` : ""
+                }`}
           </div>
         </div>
       </div>
