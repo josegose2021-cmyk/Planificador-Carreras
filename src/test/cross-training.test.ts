@@ -71,7 +71,7 @@ describe("Entrenamiento cruzado separado del plan", () => {
     expect(
       sortCrossTraining(crossTrainingForWeek(extras, 1), "bike").map((extra) => extra.id),
     ).toEqual(["cross-bike"]);
-    expect(crossSummary(extras)).toEqual({ gym: 1, bike: 2, bikeKm: 80, seconds: 18000 });
+    expect(crossSummary(extras)).toEqual({ gym: 1, bike: 2, other: 0, bikeKm: 80, seconds: 18000 });
   });
   it.each(["WeightTraining", "Workout", "Strength"])("clasifica %s como gimnasio", (type) =>
     expect(crossCategory(type)).toBe("gym"),
@@ -97,6 +97,7 @@ describe("Entrenamiento cruzado separado del plan", () => {
     expect(crossSummary(mergeCrossTraining([], [gym, bike, swim]))).toEqual({
       gym: 1,
       bike: 1,
+      other: 1,
       bikeKm: 40,
       seconds: 12600,
     });

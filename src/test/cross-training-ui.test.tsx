@@ -35,18 +35,19 @@ describe("Resumen semanal de CrossTrainingSection", () => {
     const values = () =>
       Array.from(document.querySelectorAll(".cross-summary dd")).map((el) => el.textContent);
 
-    // Semana 1 (actual según today): 1 gimnasio, 1 bici (32,5 km), 02:30:00
-    expect(values()).toEqual(["1sesión", "1sesión · 32,5 km", "02:30:00"]);
+    // Semana 1 (actual según today): 1 gimnasio, 1 bici (32,5 km), 0 otros, 02:30:00
+    expect(values()).toEqual(["1sesión", "1sesión · 32,5 km", "0sesiones", "02:30:00"]);
     expect(screen.getByText("Bicicleta")).toBeInTheDocument();
+    expect(screen.getByText("Otros entrenamientos")).toBeInTheDocument();
 
-    // Cambiar a Todas las semanas: 1 gimnasio, 2 bicis (52,5 km), 03:30:00
+    // Cambiar a Todas las semanas: 1 gimnasio, 2 bicis (52,5 km), 0 otros, 03:30:00
     fireEvent.click(screen.getByRole("button", { name: "Todas las semanas" }));
-    expect(values()).toEqual(["1sesión", "2sesiones · 52,5 km", "03:30:00"]);
+    expect(values()).toEqual(["1sesión", "2sesiones · 52,5 km", "0sesiones", "03:30:00"]);
     expect(screen.getByText("Bicicleta acumulada")).toBeInTheDocument();
 
-    // Cambiar a Semana 2: 0 gimnasio, 1 bici (20 km), 01:00:00
+    // Cambiar a Semana 2: 0 gimnasio, 1 bici (20 km), 0 otros, 01:00:00
     fireEvent.click(screen.getByRole("button", { name: "S2" }));
-    expect(values()).toEqual(["0sesiones", "1sesión · 20 km", "01:00:00"]);
+    expect(values()).toEqual(["0sesiones", "1sesión · 20 km", "0sesiones", "01:00:00"]);
     expect(screen.getByText("Bicicleta")).toBeInTheDocument();
   });
 
@@ -115,5 +116,40 @@ describe("Resumen semanal de CrossTrainingSection", () => {
     expect(saved.category).toBe("other");
     expect(saved.type).toBe("Pádel");
     expect(saved.seconds).toBe(5400);
+  });
+
+  it("muestra el contador de Otros entrenamientos a 0 si está vacío y lo suma cuando hay sesiones", () => {
+    const { rerender } = render(
+      <CrossTrainingSection extras={[]} today="2026-12-03" onSave={vi.fn()} />,
+    );
+
+    const getValues = () =>
+      Array.from(document.querySelectorAll(".cross-summary dd")).map((el) => el.textContent);
+
+    expect(screen.getByText("Otros entrenamientos")).toBeInTheDocument();
+    expect(getValues()).toEqual(["0sesiones", "0sesiones · 0 km", "0sesiones", "00:00:00"]);
+
+    rerender(
+      <CrossTrainingSection
+        extras={[
+          {
+            id: "other-1",
+            date: "2026-12-03",
+            category: "other",
+            type: "Pádel",
+            seconds: 3600,
+            km: 0,
+            hr: 132,
+            calories: 400,
+            source: "manual",
+          },
+        ]}
+        today="2026-12-03"
+        onSave={vi.fn()}
+      />,
+    );
+
+    expect(getValues()).toEqual(["0sesiones", "0sesiones · 0 km", "1sesión", "01:00:00"]);
+    expect(screen.getByText("Pádel")).toBeInTheDocument();
   });
 });

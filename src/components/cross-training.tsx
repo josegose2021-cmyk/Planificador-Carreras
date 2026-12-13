@@ -116,6 +116,16 @@ export function CrossTrainingSection({
             </small>
           </dd>
         </div>
+        <div className="cross-other">
+          <dt>
+            <Activity />
+            Otros entrenamientos
+          </dt>
+          <dd>
+            {summary.other}
+            <small>{summary.other === 1 ? "sesión" : "sesiones"}</small>
+          </dd>
+        </div>
         <div>
           <dt>
             <Timer />

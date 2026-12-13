@@ -1424,10 +1424,11 @@ export function crossSummary(extras: CrossTraining[]) {
     (total, extra) => ({
       gym: total.gym + Number(extra.category === "gym"),
       bike: total.bike + Number(extra.category === "bike"),
+      other: total.other + Number(extra.category === "other"),
       bikeKm: total.bikeKm + (extra.category === "bike" ? extra.km : 0),
       seconds: total.seconds + extra.seconds,
     }),
-    { gym: 0, bike: 0, bikeKm: 0, seconds: 0 },
+    { gym: 0, bike: 0, other: 0, bikeKm: 0, seconds: 0 },
   );
 }
 export function reconcileActivities(
