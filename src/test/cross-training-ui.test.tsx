@@ -152,4 +152,141 @@ describe("Resumen semanal de CrossTrainingSection", () => {
     expect(getValues()).toEqual(["0sesiones", "0sesiones · 0 km", "1sesión", "01:00:00"]);
     expect(screen.getByText("Pádel")).toBeInTheDocument();
   });
+
+  it("muestra inmediatamente en Entrenamiento Cruzado y Extras un registro manual hecho antes del inicio futuro del plan", () => {
+    const futureSessions = [
+      {
+        id: "w1-1",
+        week: 1,
+        date: "2027-01-05",
+        type: "Carrera Suave" as const,
+        km: 8,
+        goal: "Base",
+        gels: 0,
+      },
+      {
+        id: "w2-1",
+        week: 2,
+        date: "2027-01-12",
+        type: "Carrera Suave" as const,
+        km: 10,
+        goal: "Base",
+        gels: 0,
+      },
+    ];
+
+    let savedExtras: import("@/lib/training").CrossTraining[] = [];
+    const { rerender } = render(
+      <CrossTrainingSection
+        extras={savedExtras}
+        today="2026-12-13"
+        startDate="2027-01-04"
+        totalWeeks={2}
+        sessions={futureSessions}
+        onSave={(extra) => {
+          savedExtras = [...savedExtras, extra];
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /añadir extra manual/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Otro" }));
+    fireEvent.change(screen.getByPlaceholderText(/pádel, natación/i), {
+      target: { value: "Natación" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("HH:MM:SS"), {
+      target: { value: "00:45:00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /guardar extra/i }));
+
+    rerender(
+      <CrossTrainingSection
+        extras={savedExtras}
+        today="2026-12-13"
+        startDate="2027-01-04"
+        totalWeeks={2}
+        sessions={futureSessions}
+        onSave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Las 2 semanas · Extras")).toBeInTheDocument();
+    expect(screen.getByText("Natación")).toBeInTheDocument();
+    const values = Array.from(document.querySelectorAll(".cross-summary dd")).map(
+      (el) => el.textContent,
+    );
+    expect(values).toEqual(["0sesiones", "0sesiones · 0 km", "1sesión", "00:45:00"]);
+  });
+
+  it("cambia de semana y limpia filtros incompatibles al guardar manualmente otro tipo de extra", () => {
+    const planSessions = [
+      {
+        id: "w1-1",
+        week: 1,
+        date: "2026-12-01",
+        type: "Carrera Suave" as const,
+        km: 8,
+        goal: "Base",
+        gels: 0,
+      },
+      {
+        id: "w2-1",
+        week: 2,
+        date: "2026-12-09",
+        type: "Carrera Suave" as const,
+        km: 10,
+        goal: "Base",
+        gels: 0,
+      },
+    ];
+
+    let savedExtras: import("@/lib/training").CrossTraining[] = [];
+    const { rerender } = render(
+      <CrossTrainingSection
+        extras={savedExtras}
+        today="2026-12-03"
+        startDate="2026-11-30"
+        totalWeeks={2}
+        sessions={planSessions}
+        onSave={(extra) => {
+          savedExtras = [...savedExtras, extra];
+        }}
+      />,
+    );
+
+    // Filter to Gimnasio while on Semana 1
+    fireEvent.click(screen.getByRole("button", { name: "Gimnasio" }));
+
+    // Add a manual Bici session in Semana 2
+    fireEvent.click(screen.getByRole("button", { name: /añadir extra manual/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Bici" }));
+    fireEvent.change(screen.getByLabelText("Fecha"), {
+      target: { value: "2026-12-09" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("HH:MM:SS"), {
+      target: { value: "01:15:00" },
+    });
+    fireEvent.change(screen.getByLabelText("Distancia (km)"), {
+      target: { value: "30" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /guardar extra/i }));
+
+    rerender(
+      <CrossTrainingSection
+        extras={savedExtras}
+        today="2026-12-03"
+        startDate="2026-11-30"
+        totalWeeks={2}
+        sessions={planSessions}
+        onSave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Semana 2 · Extras")).toBeInTheDocument();
+    expect(screen.getByText("Ciclismo")).toBeInTheDocument();
+    const values = Array.from(document.querySelectorAll(".cross-summary dd")).map(
+      (el) => el.textContent,
+    );
+    expect(values).toEqual(["0sesiones", "1sesión · 30 km", "0sesiones", "01:15:00"]);
+  });
 });

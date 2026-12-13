@@ -101,6 +101,7 @@ import {
   isDefaultExampleProfile,
   mergeSynced,
   mergeCrossTraining,
+  sortCrossTraining,
   mergeActivityDetails,
   extractActivityDetail,
   computeKmSplits,
@@ -2156,7 +2157,9 @@ function Index() {
               })
             }
             onSave={(extra) => {
-              setCrossTraining((old) => [...old.filter((entry) => entry.id !== extra.id), extra]);
+              setCrossTraining((old) =>
+                sortCrossTraining([...old.filter((entry) => entry.id !== extra.id), extra]),
+              );
               if (user?.uid && user.emailVerified) {
                 void saveCrossTrainingToCloud(user.uid, extra).catch((err) =>
                   setFatalCloudError(err instanceof Error ? err : new Error(String(err))),

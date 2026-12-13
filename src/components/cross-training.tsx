@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   Bike,
@@ -50,6 +50,18 @@ const types: Record<string, string> = {
 };
 const num = (value: number) => value.toLocaleString("es", { maximumFractionDigits: 1 });
 
+function findWeekForCrossDate(date: string, sessions: Session[]): number | null {
+  const seenWeeks = new Set<number>();
+  for (const session of sessions) {
+    if (seenWeeks.has(session.week)) continue;
+    seenWeeks.add(session.week);
+    if (weekDays(session.date).includes(date)) {
+      return session.week;
+    }
+  }
+  return null;
+}
+
 export function CrossTrainingSection({
   extras,
   today,
@@ -73,10 +85,37 @@ export function CrossTrainingSection({
   const [editing, setEditing] = useState<CrossTraining | null>(null);
   const [adding, setAdding] = useState(false);
   const actualWeek = currentWeek(today, startDate, totalWeeks);
-  const [selected, setSelected] = useState<number | "all">(actualWeek);
+  const userPickedWeekRef = useRef(false);
+  const [selected, setSelected] = useState<number | "all">(() => {
+    const defaultWeekHasExtras = crossTrainingForWeek(extras, actualWeek, sessions).length > 0;
+    const hasOutOfPlanExtras = extras.some(
+      (extra) => findWeekForCrossDate(extra.date, sessions) === null,
+    );
+    if (today < startDate && !defaultWeekHasExtras && hasOutOfPlanExtras) {
+      return "all";
+    }
+    return actualWeek;
+  });
   useEffect(() => {
-    setSelected(currentWeek(today, startDate, totalWeeks));
+    userPickedWeekRef.current = false;
   }, [today, startDate, totalWeeks]);
+  useEffect(() => {
+    if (userPickedWeekRef.current) return;
+    const defaultWeek = currentWeek(today, startDate, totalWeeks);
+    const defaultWeekHasExtras = crossTrainingForWeek(extras, defaultWeek, sessions).length > 0;
+    const hasOutOfPlanExtras = extras.some(
+      (extra) => findWeekForCrossDate(extra.date, sessions) === null,
+    );
+    if (today < startDate && !defaultWeekHasExtras && hasOutOfPlanExtras) {
+      setSelected("all");
+    } else {
+      setSelected(defaultWeek);
+    }
+  }, [today, startDate, totalWeeks, extras, sessions]);
+  const selectWeek = (week: number | "all") => {
+    userPickedWeekRef.current = true;
+    setSelected(week);
+  };
   const weekExtras = crossTrainingForWeek(extras, selected, sessions);
   const summary = crossSummary(weekExtras);
   const visible = sortCrossTraining(weekExtras, filter === "all" ? undefined : filter);
@@ -142,7 +181,7 @@ export function CrossTrainingSection({
               variant="ghost"
               aria-pressed={selected === i + 1}
               className={`week-button ${selected === i + 1 ? "selected" : ""} ${actualWeek === i + 1 ? "current" : ""}`}
-              onClick={() => setSelected(i + 1)}
+              onClick={() => selectWeek(i + 1)}
             >
               S{i + 1}
               {actualWeek === i + 1 && <i />}
@@ -151,7 +190,7 @@ export function CrossTrainingSection({
         </div>
         <Button
           variant={selected === "all" ? "secondary" : "outline"}
-          onClick={() => setSelected("all")}
+          onClick={() => selectWeek("all")}
         >
           Todas las semanas
         </Button>
@@ -165,7 +204,7 @@ export function CrossTrainingSection({
                 variant="ghost"
                 aria-label="Semana anterior de extras"
                 disabled={selected === 1}
-                onClick={() => setSelected(selected - 1)}
+                onClick={() => selectWeek(selected - 1)}
               >
                 <ChevronLeft />
               </Button>
@@ -174,7 +213,7 @@ export function CrossTrainingSection({
                 variant="ghost"
                 aria-label="Semana siguiente de extras"
                 disabled={selected === totalWeeks}
-                onClick={() => setSelected(selected + 1)}
+                onClick={() => selectWeek(selected + 1)}
               >
                 <ChevronRight />
               </Button>
@@ -329,6 +368,14 @@ export function CrossTrainingSection({
               today={today}
               onSave={(extra) => {
                 onSave(extra);
+                userPickedWeekRef.current = true;
+                const targetWeek = findWeekForCrossDate(extra.date, sessions) ?? "all";
+                if (selected !== "all") {
+                  setSelected(targetWeek);
+                }
+                if (filter !== "all" && filter !== extra.category) {
+                  setFilter("all");
+                }
                 setAdding(false);
                 setEditing(null);
               }}
@@ -368,8 +415,12 @@ function ExtraForm({
         category === "other"
           ? customName.trim() || String(data.get("customName") ?? "").trim()
           : "";
+      const fallbackId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       onSave({
-        id: extra?.id ?? `manual-cross-${crypto.randomUUID()}`,
+        id: extra?.id ?? `manual-cross-${fallbackId}`,
         date,
         category,
         type:
@@ -383,9 +434,9 @@ function ExtraForm({
                   ? "Ride"
                   : "Otro",
         seconds,
-        km: category === "bike" ? Number(data.get("km")) : 0,
-        hr: Number(data.get("hr")),
-        calories: Number(data.get("calories")),
+        km: category === "bike" ? Number(data.get("km")) || 0 : 0,
+        hr: Number(data.get("hr")) || 0,
+        calories: Number(data.get("calories")) || 0,
         source: "manual",
       });
     } catch (err) {
