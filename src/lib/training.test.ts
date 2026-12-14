@@ -44,17 +44,18 @@ describe("Plan exacto del maratón", () => {
   });
   it.each([
     ["2026-12-04", "Trail de Cercedilla"],
-    ["2026-12-14", "Trail de Cercedilla"],
-    ["2026-12-15", "San Silvestre Vallecana"],
-    ["2027-01-01", "San Silvestre Vallecana"],
-    ["2027-01-02", "Trail Minitrail do Castelo 19K"],
-    ["2027-03-07", "La tirada más larga"],
-    ["2027-04-11", "Media Maratón de Mérida"],
-    ["2027-04-12", "Maratón de Madrid"],
-    ["2027-04-26", "Maratón de Madrid"],
+    ["2026-12-13", "Trail de Cercedilla"],
+    ["2026-12-14", "San Silvestre Vallecana"],
+    ["2026-12-31", "San Silvestre Vallecana"],
+    ["2027-01-01", "Trail Minitrail do Castelo 19K"],
+    ["2027-03-06", "La tirada más larga"],
+    ["2027-03-07", "Media Maratón de Mérida"],
+    ["2027-04-10", "Media Maratón de Mérida"],
+    ["2027-04-11", "Maratón de Madrid"],
+    ["2027-04-25", "Maratón de Madrid"],
   ])("el %s muestra %s", (day, name) => expect(currentMilestone(day)?.name).toBe(name));
-  it("no muestra hitos tras el día siguiente al maratón", () => {
-    expect(currentMilestone("2027-04-27")).toBeNull();
+  it("no muestra hitos tras el día del maratón", () => {
+    expect(currentMilestone("2027-04-26")).toBeNull();
   });
   it("clasifica kilómetros inferiores al objetivo", () => {
     expect(distanceStatus(7.9, 8)).toBe("below");

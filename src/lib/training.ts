@@ -377,11 +377,7 @@ export function currentMilestone(
   list: readonly MilestoneSpec[] = milestones,
 ): MilestoneSpec | null {
   return (
-    list.find((m) => {
-      const end = new Date(`${m.date}T12:00:00Z`);
-      end.setUTCDate(end.getUTCDate() + 1);
-      return today <= end.toISOString().slice(0, 10);
-    }) ?? null
+    [...list].sort((a, b) => a.date.localeCompare(b.date)).find((m) => m.date >= today) ?? null
   );
 }
 export function computeHrZoneBounds(thresholdHr = THRESHOLD) {
