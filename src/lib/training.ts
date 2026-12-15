@@ -71,6 +71,8 @@ export interface RaceDayStrategy {
   targetTime: string;
   strategy: RacePacingStrategy;
   gels: number;
+  carbsPerGel?: number;
+  carbsPerHourTarget?: number;
 }
 export type MilestonePriority = "B" | "C";
 export interface CustomMilestone {
@@ -100,8 +102,36 @@ export interface RunnerProfile {
   sessionsPerWeek: SessionsPerWeek;
   trainingDays: WeekdayIndex[];
   customMilestones?: CustomMilestone[];
+  carbsPerGel?: number;
+  carbsPerHourTarget?: number;
   isExamplePlan?: boolean;
   createdAt?: string;
+}
+
+export const GEL_DURATION_THRESHOLD_MIN = 75;
+export const CARBS_PER_GEL_OPTIONS = [20, 22, 25, 30, 35, 40, 45, 50, 55] as const;
+export const DEFAULT_CARBS_PER_GEL = 25;
+export const CARBS_PER_HOUR_OPTIONS = [30, 45, 60, 75, 90] as const;
+export const DEFAULT_CARBS_PER_HOUR = 60;
+
+export function normalizeCarbsPerGel(value?: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return DEFAULT_CARBS_PER_GEL;
+  }
+  return Math.max(10, Math.min(80, Math.round(value)));
+}
+
+export function normalizeCarbsPerHour(value?: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return DEFAULT_CARBS_PER_HOUR;
+  }
+  return Math.max(15, Math.min(120, Math.round(value)));
+}
+
+export function defaultCarbsPerHourForExperience(experience?: ExperienceLevel): number {
+  if (experience === "beginner") return 45;
+  if (experience === "experienced") return 75;
+  return DEFAULT_CARBS_PER_HOUR;
 }
 
 export function estimateLthr(age: number, experience: ExperienceLevel): number {
@@ -1938,6 +1968,17 @@ export function detectGarminRunType(name?: string, activityType?: string): Garmi
 export function runTypeHeadline(garminType: GarminRunType): string {
   return garminType === "Trail running" ? "Trail" : garminType;
 }
+export interface SessionNutrition {
+  estimatedMinutes: number;
+  needsGels: boolean;
+  gels: number;
+  carbsPerGel: number;
+  carbsPerHourTarget: number;
+  totalCarbsG: number;
+  intervalMinutes: number | null;
+  summary: string;
+}
+
 export interface SessionBreakdown {
   phase: string;
   targetZone: string;
@@ -1945,16 +1986,208 @@ export interface SessionBreakdown {
   estimatedTime: string;
   structure: string;
   hydration: string;
+  nutrition: SessionNutrition;
   milestoneName: string | null;
 }
-function formatDurationRange(km: number, minSecPerKm: number, maxSecPerKm: number): string {
-  if (!km) return "Según sensaciones";
+
+function estimateDurationBoundsMinutes(
+  km: number,
+  minSecPerKm: number,
+  maxSecPerKm: number,
+): { minMins: number; maxMins: number; label: string } {
+  if (!km) return { minMins: 0, maxMins: 0, label: "Según sensaciones" };
   const minMins = Math.round((km * minSecPerKm) / 60);
   const maxMins = Math.round((km * maxSecPerKm) / 60);
   const fmt = (m: number) =>
     m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m} min`;
-  return minMins === maxMins ? `~${fmt(minMins)}` : `~${fmt(minMins)}–${fmt(maxMins)}`;
+  return {
+    minMins,
+    maxMins,
+    label: minMins === maxMins ? `~${fmt(minMins)}` : `~${fmt(minMins)}–${fmt(maxMins)}`,
+  };
 }
+
+export function computeSessionNutrition(params: {
+  estimatedMinMinutes: number;
+  estimatedMaxMinutes: number;
+  carbsPerGel?: number;
+  carbsPerHourTarget?: number;
+  manualGels?: number;
+  thresholdMinutes?: number;
+}): SessionNutrition {
+  const carbsPerGel = normalizeCarbsPerGel(params.carbsPerGel);
+  const carbsPerHourTarget = normalizeCarbsPerHour(params.carbsPerHourTarget);
+  const threshold = params.thresholdMinutes ?? GEL_DURATION_THRESHOLD_MIN;
+  const avgMinutes = Math.max(
+    0,
+    Math.round((params.estimatedMinMinutes + params.estimatedMaxMinutes) / 2),
+  );
+  const autoNeedsGels = avgMinutes >= threshold;
+  const autoGels = autoNeedsGels
+    ? Math.max(1, Math.round(((avgMinutes / 60) * carbsPerHourTarget) / carbsPerGel))
+    : 0;
+  const gels =
+    typeof params.manualGels === "number" && Number.isFinite(params.manualGels)
+      ? Math.max(0, Math.round(params.manualGels))
+      : autoGels;
+  const needsGels = gels > 0;
+  const totalCarbsG = gels * carbsPerGel;
+  const intervalMinutes =
+    gels > 0 && avgMinutes > 0 ? Math.max(15, Math.round(avgMinutes / (gels + 0.5))) : null;
+  const summary =
+    gels > 0
+      ? intervalMinutes !== null
+        ? `${gels} ${gels === 1 ? "gel" : "geles"} · ${totalCarbsG} g HC (cada ~${intervalMinutes} min con agua)`
+        : `${gels} ${gels === 1 ? "gel" : "geles"} · ${totalCarbsG} g HC`
+      : "Hidratación general: agua o isotónico a demanda (sin geles necesarios)";
+
+  return {
+    estimatedMinutes: avgMinutes,
+    needsGels,
+    gels,
+    carbsPerGel,
+    carbsPerHourTarget,
+    totalCarbsG,
+    intervalMinutes,
+    summary,
+  };
+}
+
+export interface RaceDayIntakeItem {
+  id: string;
+  code: string;
+  isPreRace: boolean;
+  minute: number;
+  elapsedSeconds: number;
+  timeStr: string;
+  km: number;
+  kmLabel: string;
+  carbsG: number;
+  cumulativeCarbsG: number;
+  recommendation: string;
+}
+
+export interface RaceDayNutritionSchedule {
+  totalSeconds: number;
+  totalKm: number;
+  carbsPerGel: number;
+  carbsPerHourTarget: number;
+  totalCarbsTargetG: number;
+  recommendedGels: number;
+  plannedGels: number;
+  totalPlannedCarbsG: number;
+  hasPreRaceIntake: boolean;
+  items: RaceDayIntakeItem[];
+}
+
+function formatClockTime(totalSec: number): string {
+  const safe = Math.max(0, Math.round(totalSec));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function computeRaceDaySchedule(params: {
+  targetSeconds: number;
+  modality?: TargetModality;
+  strategy: RacePacingStrategy;
+  carbsPerGel?: number;
+  carbsPerHourTarget?: number;
+  gelCount?: number;
+}): RaceDayNutritionSchedule {
+  const isHalf = params.modality === "half-marathon";
+  const totalKm = isHalf ? 21.0975 : 42.195;
+  const totalSeconds = Math.max(1800, Math.round(params.targetSeconds || (isHalf ? 6300 : 14400)));
+  const carbsPerGel = normalizeCarbsPerGel(params.carbsPerGel);
+  const carbsPerHourTarget = normalizeCarbsPerHour(params.carbsPerHourTarget);
+
+  const totalCarbsTargetG = Math.round((totalSeconds / 3600) * carbsPerHourTarget);
+  const recommendedGels = Math.max(
+    1,
+    Math.min(20, Math.round(totalCarbsTargetG / carbsPerGel) || 1),
+  );
+  const plannedGels =
+    typeof params.gelCount === "number" && Number.isFinite(params.gelCount)
+      ? Math.max(1, Math.min(20, Math.round(params.gelCount)))
+      : recommendedGels;
+  const totalPlannedCarbsG = plannedGels * carbsPerGel;
+
+  const basePaceSec = totalSeconds / totalKm;
+  const halfSplitKm = isHalf ? 10.5 : 21.097;
+  const firstHalfPaceSec = basePaceSec * 1.01;
+  const firstHalfSec = halfSplitKm * firstHalfPaceSec;
+  const secondHalfPaceSec = (totalSeconds - firstHalfSec) / (totalKm - halfSplitKm);
+
+  const kmAtElapsedSeconds = (elapsedSec: number): number => {
+    if (params.strategy === "negative") {
+      if (elapsedSec <= firstHalfSec) {
+        return Math.max(0, Math.min(totalKm, elapsedSec / firstHalfPaceSec));
+      }
+      return Math.max(
+        0,
+        Math.min(totalKm, halfSplitKm + (elapsedSec - firstHalfSec) / secondHalfPaceSec),
+      );
+    }
+    return Math.max(0, Math.min(totalKm, elapsedSec / basePaceSec));
+  };
+
+  const hasPreRaceIntake = totalSeconds >= GEL_DURATION_THRESHOLD_MIN * 60;
+  const items: RaceDayIntakeItem[] = [];
+
+  if (hasPreRaceIntake) {
+    items.push({
+      id: "pre-race",
+      code: "PRE",
+      isPreRace: true,
+      minute: -15,
+      elapsedSeconds: -900,
+      timeStr: "Pre-salida (-15 min)",
+      km: 0,
+      kmLabel: "Salida (km 0)",
+      carbsG: carbsPerGel,
+      cumulativeCarbsG: 0,
+      recommendation: "Toma previa con sorbos de agua antes del cajón de salida",
+    });
+  }
+
+  for (let i = 0; i < plannedGels; i += 1) {
+    const elapsedSeconds = Math.round(((i + 1) * totalSeconds) / (plannedGels + 1));
+    const minute = Math.round(elapsedSeconds / 60);
+    const km = Math.round(kmAtElapsedSeconds(elapsedSeconds) * 10) / 10;
+    const cumulativeCarbsG = (i + 1) * carbsPerGel;
+    items.push({
+      id: `gel-${i + 1}`,
+      code: `G${i + 1}`,
+      isPreRace: false,
+      minute,
+      elapsedSeconds,
+      timeStr: formatClockTime(elapsedSeconds),
+      km,
+      kmLabel: `km ${km.toLocaleString("es", { maximumFractionDigits: 1 })}`,
+      carbsG: carbsPerGel,
+      cumulativeCarbsG,
+      recommendation: "Acompañar con ingesta de agua o líquido en avituallamiento",
+    });
+  }
+
+  return {
+    totalSeconds,
+    totalKm,
+    carbsPerGel,
+    carbsPerHourTarget,
+    totalCarbsTargetG,
+    recommendedGels,
+    plannedGels,
+    totalPlannedCarbsG,
+    hasPreRaceIntake,
+    items,
+  };
+}
+
 export function sessionBreakdown(
   session: Session,
   options?: {
@@ -1965,6 +2198,9 @@ export function sessionBreakdown(
     milestones?: readonly MilestoneSpec[];
     modality?: TargetModality;
     elevationGain?: number;
+    carbsPerGel?: number;
+    carbsPerHourTarget?: number;
+    respectSessionGels?: boolean;
   },
 ): SessionBreakdown {
   const totalWeeks = options?.totalWeeks ?? 21;
@@ -1986,66 +2222,81 @@ export function sessionBreakdown(
 
   let targetZone = `Z2 · ${bounds.z2Min}–${bounds.z2Max} ppm`;
   let targetPace = `${paces.z2Range} min/km`;
-  let estimatedTime = formatDurationRange(session.km, paces.z2LowSec, paces.z2HighSec);
+  let durationEst = estimateDurationBoundsMinutes(session.km, paces.z2LowSec, paces.z2HighSec);
   let structure = `Rodaje continuo de ${session.km} km manteniendo el pulso controlado en Zona 2 para consolidar base aeróbica.`;
 
   if (session.type === "Maratón") {
     targetZone = `Z2–Z3 · ${bounds.z2Min + 4}–${bounds.z3Max - 2} ppm`;
     targetPace = `${paces.rmRange} min/km (${targetSeconds === 14400 ? "Sub-4h" : targetShort})`;
-    estimatedTime = formatDurationRange(session.km, paces.rmLowSec, paces.rmHighSec + 1);
+    durationEst = estimateDurationBoundsMinutes(session.km, paces.rmLowSec, paces.rmHighSec + 1);
     structure = `Día de carrera: salida conservadora a ${formatPaceSeconds(paces.rmHighSec)} min/km los primeros kilómetros, ritmo crucero constante a ${paces.rmRange} min/km hasta el km 32 y gestión mental y de energía hasta meta.`;
   } else if (session.type === "Trail") {
     targetZone = `Z2–Z3 · ${bounds.z2Min}–${bounds.z3Max} ppm`;
     targetPace = "Por esfuerzo y desnivel";
-    estimatedTime = formatDurationRange(session.km, paces.longLowSec, paces.longHighSec + 45);
+    durationEst = estimateDurationBoundsMinutes(
+      session.km,
+      paces.longLowSec,
+      paces.longHighSec + 45,
+    );
     structure = `${g}: salida de trail de ${session.km} km gestionando el esfuerzo en subidas y cuidando la técnica en bajadas sin cebarte en los primeros kilómetros.`;
   } else if (session.type === "10K") {
     targetZone = `Z4 · ${bounds.z4Min}–${bounds.z4Max} ppm`;
     targetPace = `${paces.z4Range} min/km (ritmo 10K)`;
-    estimatedTime = formatDurationRange(session.km, paces.z4LowSec, paces.z4HighSec);
+    durationEst = estimateDurationBoundsMinutes(session.km, paces.z4LowSec, paces.z4HighSec);
     structure = `${g}: esfuerzo vivo de ${session.km} km con calentamiento progresivo previo y control del pulso en Zona 4 de principio a fin.`;
   } else if (session.type === "Media") {
     targetZone = `Z3 · ${bounds.z3Min}–${bounds.z3Max} ppm`;
     targetPace = `${paces.rmRange} min/km (ritmo media)`;
-    estimatedTime = formatDurationRange(session.km, paces.rmLowSec - 15, paces.rmHighSec);
+    durationEst = estimateDurationBoundsMinutes(session.km, paces.rmLowSec - 15, paces.rmHighSec);
     structure = `${g}: carrera de media distancia (${session.km} km) a ritmo sostenido en Zona 3, entrando progresivamente en ritmo objetivo desde el km 3.`;
   } else if (/series|cambios de ritmo/i.test(gLower)) {
     targetZone = `Z4 · ${bounds.z4Min}–${bounds.z4Max} ppm (umbral)`;
     targetPace = `${paces.z4Range} min/km en intervalos (Z4)`;
-    estimatedTime = formatDurationRange(session.km, paces.z4LowSec + 5, paces.rmHighSec + 5);
+    durationEst = estimateDurationBoundsMinutes(
+      session.km,
+      paces.z4LowSec + 5,
+      paces.rmHighSec + 5,
+    );
     structure = `${g}: 15 min de calentamiento suave en Z1–Z2, bloque principal en Zona 4 con recuperaciones al trote y 10 min de vuelta a la calma hasta completar ${session.km} km.`;
   } else if (/tempo|ritmo marat[oó]n/i.test(gLower) && !/\+/.test(gLower)) {
     targetZone = `Z3 · ${bounds.z3Min}–${bounds.z3Max} ppm`;
     targetPace = `${paces.rmRange} min/km en bloque tempo`;
-    estimatedTime = formatDurationRange(session.km, paces.rmLowSec + 3, paces.z2LowSec + 5);
+    durationEst = estimateDurationBoundsMinutes(session.km, paces.rmLowSec + 3, paces.z2LowSec + 5);
     structure = `${g}: 2–3 km de calentamiento progresivo, tramo sostenido a ritmo objetivo de maratón (${paces.rmRange} min/km) y 1–2 km suaves de enfriamiento hasta ${session.km} km.`;
   } else if (/\+/.test(gLower) && /ritmo|\d:\d{2}/i.test(gLower)) {
     targetZone = `Z2 (${bounds.z2Min}–${bounds.z2Max}) → Z3 (${bounds.z3Min}–${bounds.z3Max} ppm)`;
     targetPace = `Z2 suave + cierre a ${paces.rmRange} min/km`;
-    estimatedTime = formatDurationRange(session.km, paces.rmHighSec + 5, paces.z2HighSec - 10);
+    durationEst = estimateDurationBoundsMinutes(
+      session.km,
+      paces.rmHighSec + 5,
+      paces.z2HighSec - 10,
+    );
     structure = `${g}: primera parte cómoda sin pasar de Zona 2 y cambio progresivo al ritmo objetivo de maratón en el tramo final para acostumbrar las piernas a correr rápido con fatiga.`;
   } else if (/rectas|progresivos/i.test(gLower) || session.type === "Activación") {
     targetZone = `Z1–Z2 · < ${bounds.z2Min + 8} ppm`;
     targetPace = "Trote cómodo + progresivos";
-    estimatedTime = formatDurationRange(session.km, paces.z2LowSec, paces.z1HighSec - 10);
+    durationEst = estimateDurationBoundsMinutes(session.km, paces.z2LowSec, paces.z1HighSec - 10);
     structure = `${g}: rodaje muy suave de activación de ${session.km} km con aceleraciones cortas y fluidas al final para dejar las piernas frescas sin generar fatiga.`;
   } else if (/z1|suaves|regenerativo/i.test(gLower)) {
     const capMatch = /<\s*(\d+)/.exec(g);
     targetZone = capMatch ? `Z1–Z2 · < ${capMatch[1]} ppm` : `Z1–Z2 · < ${bounds.z2Min + 6} ppm`;
     targetPace = `${paces.z1Range} min/km`;
-    estimatedTime = formatDurationRange(session.km, paces.z1LowSec, paces.z1HighSec);
+    durationEst = estimateDurationBoundsMinutes(session.km, paces.z1LowSec, paces.z1HighSec);
     structure = `${g}: salida regenerativa y suave de ${session.km} km priorizando mantener las pulsaciones bajas por debajo del límite aeróbico.`;
   } else if (session.type === "Tirada Larga") {
     targetZone = `Z2 · ${bounds.z2Min}–${bounds.z2Max} ppm`;
     targetPace = `${paces.longRange} min/km`;
-    estimatedTime = formatDurationRange(session.km, paces.longLowSec, paces.longHighSec);
+    durationEst = estimateDurationBoundsMinutes(session.km, paces.longLowSec, paces.longHighSec);
     structure = `${g}: tirada larga continua de ${session.km} km a ritmo cómodo y constante en Zona 2 para adaptar tendones, articulaciones y metabolismo de grasas.`;
   }
 
-  const hydration =
-    session.gels > 0
-      ? `${session.gels} ${session.gels === 1 ? "gel" : "geles"} repartidos cada 35–40 min con agua`
-      : "Agua / hidratación habitual";
+  const nutrition = computeSessionNutrition({
+    estimatedMinMinutes: durationEst.minMins,
+    estimatedMaxMinutes: durationEst.maxMins,
+    carbsPerGel: options?.carbsPerGel,
+    carbsPerHourTarget: options?.carbsPerHourTarget,
+    ...(options?.respectSessionGels ? { manualGels: session.gels } : {}),
+  });
 
   const weekDates = weekDays(session.date);
   const matchedMilestone =
@@ -2057,9 +2308,531 @@ export function sessionBreakdown(
     phase,
     targetZone,
     targetPace,
-    estimatedTime,
+    estimatedTime: durationEst.label,
     structure,
-    hydration,
+    hydration: nutrition.summary,
+    nutrition,
     milestoneName: matchedMilestone ? matchedMilestone.name : null,
+  };
+}
+
+export type WeeklyShareStatus = "Completada" | "En marcha" | "Planificada";
+
+export interface WeeklyShareSummary {
+  week: number;
+  totalWeeks: number;
+  runnerName: string;
+  raceTitle: string;
+  phaseLabel: string;
+  statusLabel: WeeklyShareStatus;
+  headerLabel: string;
+  dateRangeLabel: string;
+  runKm: number;
+  plannedKm: number;
+  weekProgressPct: number;
+  runSeconds: number;
+  crossSeconds: number;
+  totalTrainingSeconds: number;
+  crossCount: number;
+  completedRunsCount: number;
+  plannedRunsCount: number;
+  avgPace: string;
+  avgHr: number;
+  totalPlanRunKm: number;
+  totalPlanPlannedKm: number;
+  globalProgressPct: number;
+  daysRemaining: number;
+}
+
+export function computeWeeklyShareSummary(params: {
+  week: number;
+  totalWeeks: number;
+  sessions: Session[];
+  results: Results;
+  crossTraining: CrossTraining[];
+  weekLabels?: Record<number, string>;
+  startDate: string;
+  raceDate: string;
+  today: string;
+  runnerName: string;
+  raceTitle: string;
+}): WeeklyShareSummary {
+  const totalWeeks = Math.max(1, Math.round(params.totalWeeks || 21));
+  const week = Math.max(1, Math.min(totalWeeks, Math.round(params.week || 1)));
+  const runnerName = params.runnerName.trim() || "Corredor";
+  const raceTitle = params.raceTitle.trim() || "Maratón Objetivo";
+  const phaseLabel = params.weekLabels?.[week] ?? "";
+
+  const weekRefDate = addDays(params.startDate, (week - 1) * 7);
+  const days = weekDays(weekRefDate);
+  const firstDay = days[0];
+  const lastDay = days[6];
+  const dateRangeLabel =
+    firstDay && lastDay
+      ? `${new Date(`${firstDay}T12:00:00`).toLocaleDateString("es", {
+          day: "numeric",
+          month: "short",
+        })} — ${new Date(`${lastDay}T12:00:00`).toLocaleDateString("es", {
+          day: "numeric",
+          month: "short",
+        })}`
+      : "";
+
+  const weekSessions = params.sessions.filter((s) => s.week === week);
+  const plannedRuns = weekSessions.filter((s) => !s.extra);
+  const completedPlannedRuns = plannedRuns.filter((s) => params.results[s.id]?.completed);
+  const completedWeekRuns = weekSessions.filter((s) => params.results[s.id]?.completed);
+
+  const runKm = Number(
+    completedWeekRuns.reduce((sum, s) => sum + (params.results[s.id]?.km ?? 0), 0).toFixed(1),
+  );
+  const plannedKm = Number(weekSessions.reduce((sum, s) => sum + s.km, 0).toFixed(1));
+  const weekProgressPct =
+    plannedKm > 0 ? Math.round((runKm / plannedKm) * 100) : completedWeekRuns.length > 0 ? 100 : 0;
+
+  const runSeconds = completedWeekRuns.reduce(
+    (sum, s) => sum + (params.results[s.id]?.seconds ?? 0),
+    0,
+  );
+  const weekCross = params.crossTraining.filter((c) => days.includes(c.date));
+  const crossSeconds = weekCross.reduce((sum, c) => sum + c.seconds, 0);
+  const totalTrainingSeconds = runSeconds + crossSeconds;
+
+  const hrs = completedWeekRuns.map((s) => params.results[s.id]?.hr ?? 0).filter((hr) => hr > 0);
+  const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : 0;
+  const avgPace = runKm > 0 && runSeconds > 0 ? pace(runKm, runSeconds) : "—";
+
+  let statusLabel: WeeklyShareStatus = "Planificada";
+  if (
+    (plannedRuns.length > 0 && completedPlannedRuns.length === plannedRuns.length) ||
+    (plannedKm > 0 && runKm >= plannedKm)
+  ) {
+    statusLabel = "Completada";
+  } else if (completedWeekRuns.length > 0 || weekCross.length > 0) {
+    statusLabel = "En marcha";
+  }
+
+  const allCompletedRuns = params.sessions.filter((s) => params.results[s.id]?.completed);
+  const totalPlanRunKm = Number(
+    allCompletedRuns.reduce((sum, s) => sum + (params.results[s.id]?.km ?? 0), 0).toFixed(1),
+  );
+  const totalPlanPlannedKm = Number(params.sessions.reduce((sum, s) => sum + s.km, 0).toFixed(1));
+  const globalProgressPct =
+    totalPlanPlannedKm > 0 ? Number(((totalPlanRunKm / totalPlanPlannedKm) * 100).toFixed(1)) : 0;
+
+  return {
+    week,
+    totalWeeks,
+    runnerName,
+    raceTitle,
+    phaseLabel,
+    statusLabel,
+    headerLabel: `Semana ${week} de ${totalWeeks} — ${statusLabel}`,
+    dateRangeLabel,
+    runKm,
+    plannedKm,
+    weekProgressPct,
+    runSeconds,
+    crossSeconds,
+    totalTrainingSeconds,
+    crossCount: weekCross.length,
+    completedRunsCount: completedPlannedRuns.length,
+    plannedRunsCount: plannedRuns.length,
+    avgPace,
+    avgHr,
+    totalPlanRunKm,
+    totalPlanPlannedKm,
+    globalProgressPct,
+    daysRemaining: daysToRace(params.today, params.raceDate),
+  };
+}
+
+export interface ShoeWrappedMetric {
+  id: string;
+  name: string;
+  planKm: number;
+  totalKm: number;
+}
+
+export interface PreparationWrappedSummary {
+  runnerName: string;
+  raceTitle: string;
+  raceDate: string;
+  targetShort: string;
+  isRaceDayOrAfter: boolean;
+  daysRemaining: number;
+  totalWeeks: number;
+  completedWeeks: number;
+  activeWeeks: number;
+  planCompliancePct: number;
+  sessionCompliancePct: number;
+  totalRunKm: number;
+  totalPlannedKm: number;
+  totalRunSeconds: number;
+  totalCrossSeconds: number;
+  totalTrainingSeconds: number;
+  totalRunSessions: number;
+  totalCrossSessions: number;
+  totalSessions: number;
+  gymSessions: number;
+  bikeSessions: number;
+  bikeKm: number;
+  otherCrossSessions: number;
+  initialEf: number | null;
+  currentEf: number | null;
+  efChangePct: number | null;
+  efSampleCount: number;
+  overallAvgHr: number;
+  overallAvgPace: string;
+  longestRun: { km: number; date: string; goal: string; seconds: number } | null;
+  peakVolumeWeek: { week: number; km: number; totalSeconds: number; sessionsCount: number } | null;
+  bestStreakDays: number;
+  totalGelsConsumed: number;
+  totalCarbsConsumedG: number;
+  totalCalories: number;
+  hasEstimatedCalories: boolean;
+  favoriteDay: { dayName: string; count: number } | null;
+  topShoe: ShoeWrappedMetric | null;
+}
+
+const WEEKDAY_NAMES_ES = [
+  "Lunes",
+  "Martes",
+  "Miércoles",
+  "Jueves",
+  "Viernes",
+  "Sábado",
+  "Domingo",
+] as const;
+
+export function computePreparationWrappedSummary(params: {
+  runnerName: string;
+  raceTitle: string;
+  raceDate: string;
+  targetTime: string;
+  today: string;
+  startDate: string;
+  totalWeeks: number;
+  sessions: Session[];
+  results: Results;
+  crossTraining: CrossTraining[];
+  activityDetails?: ActivityDetails;
+  shoeTotals?: ShoeWrappedMetric[];
+  carbsPerGel?: number;
+  carbsPerHourTarget?: number;
+  planOverrides?: SessionPlanOverrides;
+}): PreparationWrappedSummary {
+  const totalWeeks = Math.max(1, Math.round(params.totalWeeks || 21));
+  const runnerName = params.runnerName.trim() || "Corredor";
+  const raceTitle = params.raceTitle.trim() || "Maratón Objetivo";
+  const activityDetails = params.activityDetails ?? {};
+  const planOverrides = params.planOverrides ?? {};
+  const carbsPerGel = normalizeCarbsPerGel(params.carbsPerGel);
+  const carbsPerHourTarget = normalizeCarbsPerHour(params.carbsPerHourTarget);
+
+  let targetSeconds = 14400;
+  try {
+    targetSeconds = parseDuration(params.targetTime);
+  } catch {
+    targetSeconds = 14400;
+  }
+  const targetShort = formatShortDuration(targetSeconds);
+
+  const completedRuns = params.sessions.filter((s) => params.results[s.id]?.completed);
+  const plannedNonExtra = params.sessions.filter((s) => !s.extra);
+  const completedNonExtra = plannedNonExtra.filter((s) => params.results[s.id]?.completed);
+
+  const totalRunKm = Number(
+    completedRuns.reduce((sum, s) => sum + (params.results[s.id]?.km ?? 0), 0).toFixed(1),
+  );
+  const totalPlannedKm = Number(params.sessions.reduce((sum, s) => sum + s.km, 0).toFixed(1));
+  const planCompliancePct =
+    totalPlannedKm > 0 ? Math.round((totalRunKm / totalPlannedKm) * 100) : 0;
+  const sessionCompliancePct =
+    plannedNonExtra.length > 0
+      ? Math.round((completedNonExtra.length / plannedNonExtra.length) * 100)
+      : 0;
+
+  let completedWeeks = 0;
+  let activeWeeks = 0;
+  let peakVolumeWeek: PreparationWrappedSummary["peakVolumeWeek"] = null;
+
+  for (let w = 1; w <= totalWeeks; w += 1) {
+    const wSessions = params.sessions.filter((s) => s.week === w);
+    const wPlanned = wSessions.filter((s) => !s.extra);
+    const wCompleted = wSessions.filter((s) => params.results[s.id]?.completed);
+    const wDays = weekDays(addDays(params.startDate, (w - 1) * 7));
+    const wCross = params.crossTraining.filter((c) => wDays.includes(c.date));
+
+    if (wCompleted.length > 0 || wCross.length > 0) {
+      activeWeeks += 1;
+    }
+    if (wPlanned.length > 0 && wPlanned.every((s) => params.results[s.id]?.completed)) {
+      completedWeeks += 1;
+    } else if (wPlanned.length === 0 && wCompleted.length > 0) {
+      completedWeeks += 1;
+    }
+
+    const wKm = Number(
+      wCompleted.reduce((sum, s) => sum + (params.results[s.id]?.km ?? 0), 0).toFixed(1),
+    );
+    const wSec =
+      wCompleted.reduce((sum, s) => sum + (params.results[s.id]?.seconds ?? 0), 0) +
+      wCross.reduce((sum, c) => sum + c.seconds, 0);
+    if (
+      wKm > 0 &&
+      (!peakVolumeWeek ||
+        wKm > peakVolumeWeek.km ||
+        (wKm === peakVolumeWeek.km && wSec > peakVolumeWeek.totalSeconds))
+    ) {
+      peakVolumeWeek = {
+        week: w,
+        km: wKm,
+        totalSeconds: wSec,
+        sessionsCount: wCompleted.length + wCross.length,
+      };
+    }
+  }
+
+  const totalRunSeconds = completedRuns.reduce(
+    (sum, s) => sum + (params.results[s.id]?.seconds ?? 0),
+    0,
+  );
+  const totalCrossSeconds = params.crossTraining.reduce((sum, c) => sum + c.seconds, 0);
+  const totalTrainingSeconds = totalRunSeconds + totalCrossSeconds;
+  const crossSum = crossSummary(params.crossTraining);
+
+  // Aerobic Efficiency (EF) calculation matching AerobicEfficiencyCard
+  const efPoints: Array<{ date: string; ef: number }> = [];
+  for (const session of params.sessions) {
+    const res = params.results[session.id];
+    if (!res || !res.completed || res.hr <= 30 || res.seconds <= 60 || res.km < 5) {
+      continue;
+    }
+    const secPerKm = res.seconds / res.km;
+    if (secPerKm > 345 && res.hr > 155) {
+      continue;
+    }
+    const detail = activityDetails[session.id];
+    const name = detail?.name ?? session.goal;
+    const description = detail?.description ?? "";
+    const lower = `${name} ${description}`.toLowerCase();
+    if (/trail|ride|cycling|bike|gym|strength|weight|cinta|treadmill/i.test(lower)) {
+      continue;
+    }
+    if (detail?.intensity && detail.intensity > 82) {
+      continue;
+    }
+    if (/series|intervalos|test|competición|carrera 10k/i.test(lower) && !detail?.intensity) {
+      continue;
+    }
+    const speedMPerMin = ((res.km * 1000) / res.seconds) * 60;
+    const ef = Number((speedMPerMin / res.hr).toFixed(2));
+    efPoints.push({ date: session.date, ef });
+  }
+  efPoints.sort((a, b) => a.date.localeCompare(b.date));
+
+  let initialEf: number | null = null;
+  let currentEf: number | null = null;
+  let efChangePct: number | null = null;
+
+  if (efPoints.length >= 4) {
+    const first3 = efPoints.slice(0, 3);
+    const last3 = efPoints.slice(-3);
+    initialEf = Number((first3.reduce((a, p) => a + p.ef, 0) / first3.length).toFixed(2));
+    currentEf = Number((last3.reduce((a, p) => a + p.ef, 0) / last3.length).toFixed(2));
+    efChangePct =
+      initialEf > 0 ? Number((((currentEf - initialEf) / initialEf) * 100).toFixed(1)) : null;
+  } else if (efPoints.length >= 2) {
+    initialEf = efPoints[0]!.ef;
+    currentEf = efPoints[efPoints.length - 1]!.ef;
+    efChangePct =
+      initialEf > 0 ? Number((((currentEf - initialEf) / initialEf) * 100).toFixed(1)) : null;
+  } else if (efPoints.length === 1) {
+    initialEf = efPoints[0]!.ef;
+    currentEf = efPoints[0]!.ef;
+  }
+
+  const hrs = completedRuns.map((s) => params.results[s.id]?.hr ?? 0).filter((hr) => hr > 0);
+  const overallAvgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : 0;
+  const overallAvgPace =
+    totalRunKm > 0 && totalRunSeconds > 0 ? pace(totalRunKm, totalRunSeconds) : "—";
+
+  // Longest run completed
+  let longestRun: PreparationWrappedSummary["longestRun"] = null;
+  for (const s of completedRuns) {
+    const r = params.results[s.id];
+    if (!r || r.km <= 0) continue;
+    if (
+      !longestRun ||
+      r.km > longestRun.km ||
+      (r.km === longestRun.km && s.date > longestRun.date)
+    ) {
+      longestRun = {
+        km: Number(r.km.toFixed(1)),
+        date: s.date,
+        goal: s.goal,
+        seconds: r.seconds,
+      };
+    }
+  }
+
+  // Best consecutive-days training streak
+  const activeDateSet = new Set<string>();
+  for (const s of completedRuns) {
+    if (isDate(s.date)) activeDateSet.add(s.date);
+  }
+  for (const c of params.crossTraining) {
+    if (isDate(c.date)) activeDateSet.add(c.date);
+  }
+  const sortedDates = Array.from(activeDateSet).sort();
+  let bestStreakDays = 0;
+  let currentStreak = 0;
+  let prevDate = "";
+  for (const d of sortedDates) {
+    if (prevDate && Math.round((Date.parse(d) - Date.parse(prevDate)) / 86400000) === 1) {
+      currentStreak += 1;
+    } else {
+      currentStreak = 1;
+    }
+    if (currentStreak > bestStreakDays) bestStreakDays = currentStreak;
+    prevDate = d;
+  }
+
+  // Fueling (gels on long runs/races) & calories
+  let totalGelsConsumed = 0;
+  let totalCalories = 0;
+  let hasEstimatedCalories = false;
+
+  for (const s of completedRuns) {
+    const r = params.results[s.id];
+    if (!r) continue;
+    const detail = activityDetails[s.id];
+    if (detail?.calories && detail.calories > 0) {
+      totalCalories += detail.calories;
+    } else if (r.km > 0) {
+      totalCalories += Math.round(r.km * 62);
+      hasEstimatedCalories = true;
+    }
+
+    const bd = sessionBreakdown(s, {
+      totalWeeks,
+      targetSeconds,
+      carbsPerGel,
+      carbsPerHourTarget,
+      respectSessionGels: Boolean(planOverrides[s.id]),
+    });
+    const actualMins = r.seconds > 0 ? Math.round(r.seconds / 60) : bd.nutrition.estimatedMinutes;
+    const isLongType =
+      s.type === "Tirada Larga" || s.type === "Maratón" || s.type === "Media" || s.type === "Trail";
+    if (isLongType || actualMins >= GEL_DURATION_THRESHOLD_MIN || bd.nutrition.needsGels) {
+      const nut = computeSessionNutrition({
+        estimatedMinMinutes: actualMins,
+        estimatedMaxMinutes: actualMins,
+        carbsPerGel,
+        carbsPerHourTarget,
+        ...(planOverrides[s.id] ? { manualGels: s.gels } : {}),
+      });
+      totalGelsConsumed += nut.gels;
+    }
+  }
+
+  for (const c of params.crossTraining) {
+    if (c.calories > 0) {
+      totalCalories += c.calories;
+    } else if (c.seconds > 0) {
+      totalCalories += Math.round((c.seconds / 60) * 7);
+      hasEstimatedCalories = true;
+    }
+  }
+
+  // Favorite training weekday
+  const weekdayCounts = new Array<number>(7).fill(0);
+  const weekdayMinutes = new Array<number>(7).fill(0);
+  for (const s of completedRuns) {
+    if (!isDate(s.date)) continue;
+    const idx = weekdayOfDate(s.date);
+    weekdayCounts[idx] = (weekdayCounts[idx] ?? 0) + 1;
+    weekdayMinutes[idx] = (weekdayMinutes[idx] ?? 0) + (params.results[s.id]?.seconds ?? 0) / 60;
+  }
+  for (const c of params.crossTraining) {
+    if (!isDate(c.date)) continue;
+    const idx = weekdayOfDate(c.date);
+    weekdayCounts[idx] = (weekdayCounts[idx] ?? 0) + 1;
+    weekdayMinutes[idx] = (weekdayMinutes[idx] ?? 0) + c.seconds / 60;
+  }
+  let favIdx = -1;
+  for (let i = 0; i < 7; i += 1) {
+    if ((weekdayCounts[i] ?? 0) === 0) continue;
+    if (
+      favIdx === -1 ||
+      (weekdayCounts[i] ?? 0) > (weekdayCounts[favIdx] ?? 0) ||
+      ((weekdayCounts[i] ?? 0) === (weekdayCounts[favIdx] ?? 0) &&
+        (weekdayMinutes[i] ?? 0) > (weekdayMinutes[favIdx] ?? 0))
+    ) {
+      favIdx = i;
+    }
+  }
+  const favoriteDay =
+    favIdx >= 0
+      ? { dayName: WEEKDAY_NAMES_ES[favIdx] ?? "Sábado", count: weekdayCounts[favIdx] ?? 0 }
+      : null;
+
+  // Top shoe
+  let topShoe: ShoeWrappedMetric | null = null;
+  if (params.shoeTotals && params.shoeTotals.length > 0) {
+    const sortedShoes = [...params.shoeTotals].sort(
+      (a, b) => b.planKm - a.planKm || b.totalKm - a.totalKm,
+    );
+    const best = sortedShoes[0];
+    if (best && (best.planKm > 0 || best.totalKm > 0 || sortedShoes.length > 0)) {
+      topShoe = {
+        id: best.id,
+        name: best.name,
+        planKm: Number(best.planKm.toFixed(1)),
+        totalKm: Number(best.totalKm.toFixed(1)),
+      };
+    }
+  }
+
+  return {
+    runnerName,
+    raceTitle,
+    raceDate: params.raceDate,
+    targetShort,
+    isRaceDayOrAfter: params.today >= params.raceDate,
+    daysRemaining: daysToRace(params.today, params.raceDate),
+    totalWeeks,
+    completedWeeks,
+    activeWeeks,
+    planCompliancePct,
+    sessionCompliancePct,
+    totalRunKm,
+    totalPlannedKm,
+    totalRunSeconds,
+    totalCrossSeconds,
+    totalTrainingSeconds,
+    totalRunSessions: completedRuns.length,
+    totalCrossSessions: params.crossTraining.length,
+    totalSessions: completedRuns.length + params.crossTraining.length,
+    gymSessions: crossSum.gym,
+    bikeSessions: crossSum.bike,
+    bikeKm: Number(crossSum.bikeKm.toFixed(1)),
+    otherCrossSessions: crossSum.other,
+    initialEf,
+    currentEf,
+    efChangePct,
+    efSampleCount: efPoints.length,
+    overallAvgHr,
+    overallAvgPace,
+    longestRun,
+    peakVolumeWeek,
+    bestStreakDays,
+    totalGelsConsumed,
+    totalCarbsConsumedG: totalGelsConsumed * carbsPerGel,
+    totalCalories: Math.round(totalCalories),
+    hasEstimatedCalories,
+    favoriteDay,
+    topShoe,
   };
 }

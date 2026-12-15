@@ -38,6 +38,7 @@ import {
   type Result,
   type Results,
   type Session,
+  type SessionPlanOverrides,
   type TargetModality,
 } from "@/lib/training";
 
@@ -71,6 +72,9 @@ export function CurrentWeekDialog({
   milestonesList = milestones,
   modality,
   elevationGain,
+  carbsPerGel,
+  carbsPerHourTarget,
+  planOverrides = {},
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -92,6 +96,9 @@ export function CurrentWeekDialog({
   milestonesList?: readonly MilestoneSpec[];
   modality?: TargetModality;
   elevationGain?: number;
+  carbsPerGel?: number;
+  carbsPerHourTarget?: number;
+  planOverrides?: SessionPlanOverrides;
 }) {
   const weekSessions = sessions
     .filter((s) => s.week === actualWeek)
@@ -316,6 +323,9 @@ export function CurrentWeekDialog({
                 milestones: milestonesList,
                 modality,
                 elevationGain,
+                carbsPerGel,
+                carbsPerHourTarget,
+                respectSessionGels: Boolean(planOverrides[s.id]),
               });
               const dateLabel = new Date(`${s.date}T12:00:00`).toLocaleDateString("es", {
                 weekday: "long",
@@ -478,6 +488,12 @@ export function CurrentWeekDialog({
                         <div className="font-semibold text-foreground">
                           {breakdown.estimatedTime}
                         </div>
+                      </div>
+                      <div className="col-span-2 sm:col-span-4 border-t border-border/40 pt-1.5 text-[10px] text-muted-foreground">
+                        <span className="font-semibold text-foreground">
+                          {breakdown.nutrition.needsGels ? "Nutrición: " : "Hidratación: "}
+                        </span>
+                        <span>{breakdown.hydration}</span>
                       </div>
                     </div>
                   )}

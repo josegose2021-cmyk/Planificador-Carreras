@@ -26,6 +26,7 @@ import {
   Target,
   Timer,
   TrendingUp,
+  Trophy,
   Undo2,
   Upload,
   X,
@@ -51,7 +52,9 @@ import { AccumulatedKmDialog } from "@/components/km-accumulated-dialog";
 import { CurrentWeekDialog } from "@/components/current-week-dialog";
 import { OnboardingWizard } from "@/components/onboarding-wizard";
 import { PlannedSessionDialog } from "@/components/planned-session-dialog";
+import { PreparationWrappedDialog } from "@/components/preparation-wrapped-dialog";
 import { RaceDayDialog } from "@/components/race-day-dialog";
+import { WeeklyShareDialog } from "@/components/weekly-share-dialog";
 import { isLegacyDefaultShoes, resolveShoeForSession, type Shoe } from "@/lib/shoes";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import {
@@ -88,6 +91,10 @@ import {
   subscribeCloudState,
 } from "@/lib/cloud-sync";
 import {
+  CARBS_PER_GEL_OPTIONS,
+  CARBS_PER_HOUR_OPTIONS,
+  DEFAULT_CARBS_PER_GEL,
+  DEFAULT_CARBS_PER_HOUR,
   DEFAULT_SUB4_PROFILE,
   SESSION_TYPES,
   GARMIN_RUN_TYPES,
@@ -109,6 +116,8 @@ import {
   crossCategory,
   isRunningType,
   detectGarminRunType,
+  normalizeCarbsPerGel,
+  normalizeCarbsPerHour,
   runTypeHeadline,
   sessionBreakdown,
   type CrossTraining,
@@ -255,6 +264,8 @@ function Index() {
   const [inspectingPlan, setInspectingPlan] = useState<Session | null>(null);
   const [profile, setProfile] = useState<RunnerProfile | null>(null);
   const [profileNameDraft, setProfileNameDraft] = useState("");
+  const [carbsPerGelDraft, setCarbsPerGelDraft] = useState<number>(DEFAULT_CARBS_PER_GEL);
+  const [carbsPerHourDraft, setCarbsPerHourDraft] = useState<number>(DEFAULT_CARBS_PER_HOUR);
   const [reconfiguring, setReconfiguring] = useState(false);
   const [ready, setReady] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
@@ -389,6 +400,35 @@ function Index() {
     } catch {
       // ignore
     }
+    if (
+      profile &&
+      (nextStrategy.carbsPerGel !== undefined || nextStrategy.carbsPerHourTarget !== undefined)
+    ) {
+      const nextCarbsGel = normalizeCarbsPerGel(nextStrategy.carbsPerGel ?? profile.carbsPerGel);
+      const nextCarbsHour = normalizeCarbsPerHour(
+        nextStrategy.carbsPerHourTarget ?? profile.carbsPerHourTarget,
+      );
+      if (profile.carbsPerGel !== nextCarbsGel || profile.carbsPerHourTarget !== nextCarbsHour) {
+        const updatedProfile: RunnerProfile = {
+          ...profile,
+          carbsPerGel: nextCarbsGel,
+          carbsPerHourTarget: nextCarbsHour,
+        };
+        setProfile(updatedProfile);
+        setCarbsPerGelDraft(nextCarbsGel);
+        setCarbsPerHourDraft(nextCarbsHour);
+        try {
+          localStorage.setItem("sub4-profile", JSON.stringify(updatedProfile));
+        } catch {
+          // ignore
+        }
+        if (user?.uid && user.emailVerified) {
+          void saveRunnerProfileToCloud(user.uid, updatedProfile).catch((err) => {
+            setFatalCloudError(err instanceof Error ? err : new Error(String(err)));
+          });
+        }
+      }
+    }
     if (user?.uid && user.emailVerified) {
       void saveRaceDayStrategyToCloud(user.uid, nextStrategy).catch((err) => {
         setFatalCloudError(err instanceof Error ? err : new Error(String(err)));
@@ -404,6 +444,8 @@ function Index() {
   const [weekDialogOpen, setWeekDialogOpen] = useState(false);
   const [hrZonesOpen, setHrZonesOpen] = useState(false);
   const [milestonesOpen, setMilestonesOpen] = useState(false);
+  const [weeklyShareOpen, setWeeklyShareOpen] = useState(false);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
   const activeDetailKeyRef = useRef<string | null>(null);
   const localSnapshotRef = useRef({
     today,
@@ -532,6 +574,13 @@ function Index() {
             ...(parsedMilestones && parsedMilestones.length > 0
               ? { customMilestones: parsedMilestones }
               : {}),
+            ...(typeof parsed.carbsPerGel === "number" && Number.isFinite(parsed.carbsPerGel)
+              ? { carbsPerGel: normalizeCarbsPerGel(parsed.carbsPerGel) }
+              : {}),
+            ...(typeof parsed.carbsPerHourTarget === "number" &&
+            Number.isFinite(parsed.carbsPerHourTarget)
+              ? { carbsPerHourTarget: normalizeCarbsPerHour(parsed.carbsPerHourTarget) }
+              : {}),
             ...(typeof parsed.isExamplePlan === "boolean"
               ? { isExamplePlan: parsed.isExamplePlan }
               : {}),
@@ -541,6 +590,8 @@ function Index() {
       }
       setProfile(loadedProfile);
       setProfileNameDraft(loadedProfile?.name ?? "");
+      setCarbsPerGelDraft(normalizeCarbsPerGel(loadedProfile?.carbsPerGel));
+      setCarbsPerHourDraft(normalizeCarbsPerHour(loadedProfile?.carbsPerHourTarget));
       const gen = loadedProfile ? generateTrainingPlan(loadedProfile) : null;
       setSelected(gen ? currentWeek(day, gen.startDate, gen.totalWeeks) : currentWeek(day));
       setResults(
@@ -610,6 +661,13 @@ function Index() {
               targetTime: parsed.targetTime.trim().slice(0, 16),
               strategy: parsed.strategy === "negative" ? "negative" : "constant",
               gels: Math.max(1, Math.min(20, Math.round(parsed.gels))),
+              ...(typeof parsed.carbsPerGel === "number" && Number.isFinite(parsed.carbsPerGel)
+                ? { carbsPerGel: normalizeCarbsPerGel(parsed.carbsPerGel) }
+                : {}),
+              ...(typeof parsed.carbsPerHourTarget === "number" &&
+              Number.isFinite(parsed.carbsPerHourTarget)
+                ? { carbsPerHourTarget: normalizeCarbsPerHour(parsed.carbsPerHourTarget) }
+                : {}),
             });
           }
         } catch {
@@ -984,6 +1042,20 @@ function Index() {
   const targetShort = formatShortDuration(targetSeconds);
   const isExample = isDefaultExampleProfile(activeProfile);
   const runnerDisplayName = activeProfile.name.trim() || "Corredor";
+  const raceDisplayTitle = isExample
+    ? "Maratón Rock´n´Roll Madrid"
+    : activeProfile.raceName?.trim() ||
+      (activeProfile.modality === "half-marathon"
+        ? "Media Maratón"
+        : activeProfile.modality === "long-trail"
+          ? "Trail Largo"
+          : "Maratón");
+  const effectiveCarbsPerGel = normalizeCarbsPerGel(
+    raceDayStrategy?.carbsPerGel ?? activeProfile.carbsPerGel,
+  );
+  const effectiveCarbsPerHour = normalizeCarbsPerHour(
+    raceDayStrategy?.carbsPerHourTarget ?? activeProfile.carbsPerHourTarget,
+  );
 
   useEffect(() => {
     if (!ready || !profile) return;
@@ -1393,42 +1465,70 @@ function Index() {
   function saveProfileName(e: FormEvent) {
     e.preventDefault();
     const trimmed = profileNameDraft.trim();
+    const nextCarbsGel = normalizeCarbsPerGel(carbsPerGelDraft);
+    const nextCarbsHour = normalizeCarbsPerHour(carbsPerHourDraft);
     const nextProfile: RunnerProfile = {
       ...activeProfile,
       name: trimmed,
+      carbsPerGel: nextCarbsGel,
+      carbsPerHourTarget: nextCarbsHour,
     };
     try {
       localStorage.setItem("sub4-profile", JSON.stringify(nextProfile));
     } catch {
-      setNotice("No se pudo guardar el nombre en el navegador.");
+      setNotice("No se pudo guardar el perfil en el navegador.");
       return;
     }
     setProfile(nextProfile);
     setProfileNameDraft(trimmed);
+    setCarbsPerGelDraft(nextCarbsGel);
+    setCarbsPerHourDraft(nextCarbsHour);
+    if (raceDayStrategy) {
+      const updatedStrat: RaceDayStrategy = {
+        ...raceDayStrategy,
+        carbsPerGel: nextCarbsGel,
+        carbsPerHourTarget: nextCarbsHour,
+      };
+      setRaceDayStrategy(updatedStrat);
+      try {
+        localStorage.setItem("sub4-race-day-strategy", JSON.stringify(updatedStrat));
+      } catch {
+        // ignore
+      }
+      if (user?.uid && user.emailVerified) {
+        void saveRaceDayStrategyToCloud(user.uid, updatedStrat).catch((err) =>
+          setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+        );
+      }
+    }
     if (user?.uid && user.emailVerified) {
       void saveRunnerProfileToCloud(user.uid, nextProfile).catch((err) =>
         setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
       );
     }
     setNotice(
-      trimmed
-        ? user
-          ? `Nombre actualizado a ${trimmed} y guardado en la nube.`
-          : `Nombre actualizado a ${trimmed}.`
-        : user
-          ? "Nombre borrado en este dispositivo y en la nube; se mostrará Corredor."
-          : "Nombre borrado; se mostrará Corredor.",
+      user
+        ? "Perfil y nutrición guardados en este navegador y en la nube."
+        : "Perfil y nutrición guardados en este navegador.",
     );
   }
   function saveConfig(e: FormEvent) {
     e.preventDefault();
     try {
       const trimmedName = profileNameDraft.trim();
+      const nextCarbsGel = normalizeCarbsPerGel(carbsPerGelDraft);
+      const nextCarbsHour = normalizeCarbsPerHour(carbsPerHourDraft);
       let updatedProfile: RunnerProfile | null = null;
-      if (trimmedName !== activeProfile.name.trim()) {
+      if (
+        trimmedName !== activeProfile.name.trim() ||
+        nextCarbsGel !== normalizeCarbsPerGel(activeProfile.carbsPerGel) ||
+        nextCarbsHour !== normalizeCarbsPerHour(activeProfile.carbsPerHourTarget)
+      ) {
         updatedProfile = {
           ...activeProfile,
           name: trimmedName,
+          carbsPerGel: nextCarbsGel,
+          carbsPerHourTarget: nextCarbsHour,
         };
         localStorage.setItem("sub4-profile", JSON.stringify(updatedProfile));
         setProfile(updatedProfile);
@@ -1437,6 +1537,24 @@ function Index() {
       const nextKey = key.trim();
       localStorage.setItem("sub4-athlete", nextAthlete);
       localStorage.setItem("sub4-key", nextKey);
+      if (updatedProfile) {
+        setCarbsPerGelDraft(nextCarbsGel);
+        setCarbsPerHourDraft(nextCarbsHour);
+        if (raceDayStrategy) {
+          const updatedStrat: RaceDayStrategy = {
+            ...raceDayStrategy,
+            carbsPerGel: nextCarbsGel,
+            carbsPerHourTarget: nextCarbsHour,
+          };
+          setRaceDayStrategy(updatedStrat);
+          localStorage.setItem("sub4-race-day-strategy", JSON.stringify(updatedStrat));
+          if (user?.uid && user.emailVerified) {
+            void saveRaceDayStrategyToCloud(user.uid, updatedStrat).catch((err) =>
+              setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+            );
+          }
+        }
+      }
       if (user?.uid && user.emailVerified) {
         if (updatedProfile) {
           void saveRunnerProfileToCloud(user.uid, updatedProfile).catch((err) =>
@@ -1489,6 +1607,23 @@ function Index() {
         localStorage.removeItem("sub4-shoes");
         localStorage.removeItem("sub4-shoe-assignments");
         localStorage.removeItem("sub4-race-day-strategy");
+      } else if (raceDayStrategy) {
+        const syncedStrat: RaceDayStrategy = {
+          ...raceDayStrategy,
+          ...(payload.profile.carbsPerGel !== undefined
+            ? { carbsPerGel: payload.profile.carbsPerGel }
+            : {}),
+          ...(payload.profile.carbsPerHourTarget !== undefined
+            ? { carbsPerHourTarget: payload.profile.carbsPerHourTarget }
+            : {}),
+        };
+        setRaceDayStrategy(syncedStrat);
+        localStorage.setItem("sub4-race-day-strategy", JSON.stringify(syncedStrat));
+        if (user?.uid && user.emailVerified) {
+          void saveRaceDayStrategyToCloud(user.uid, syncedStrat).catch((err) =>
+            setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+          );
+        }
       }
       if (payload.resetResults) {
         setResults({});
@@ -1537,6 +1672,8 @@ function Index() {
     }
     setProfile(payload.profile);
     setProfileNameDraft(payload.profile.name);
+    setCarbsPerGelDraft(normalizeCarbsPerGel(payload.profile.carbsPerGel));
+    setCarbsPerHourDraft(normalizeCarbsPerHour(payload.profile.carbsPerHourTarget));
     setSelected(currentWeek(today, nextGen.startDate, nextGen.totalWeeks));
     setFilter("Todas");
     setReconfiguring(false);
@@ -1749,6 +1886,8 @@ function Index() {
             className="config-button"
             onClick={() => {
               setProfileNameDraft(activeProfile.name);
+              setCarbsPerGelDraft(effectiveCarbsPerGel);
+              setCarbsPerHourDraft(effectiveCarbsPerHour);
               setConfig(true);
             }}
           >
@@ -1822,6 +1961,35 @@ function Index() {
           </div>
         </section>
         <div className="content">
+          {today >= raceDate && (
+            <div
+              data-testid="race-day-wrapped-banner"
+              className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-md border border-primary/40 bg-card px-5 py-4"
+            >
+              <div className="flex items-start gap-3">
+                <Trophy className="mt-0.5 size-5 shrink-0 text-primary" />
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wider text-primary">
+                    Día de meta alcanzado
+                  </div>
+                  <div className="mt-0.5 text-sm font-semibold text-foreground">
+                    ¡Enhorabuena, {runnerDisplayName}! Tu resumen final de {raceDisplayTitle} ya
+                    está listo.
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Repasa tus 3 Stories de preparación y descarga tu Poster Finisher.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                onClick={() => setWrappedOpen(true)}
+                className="shrink-0 whitespace-nowrap font-semibold"
+              >
+                Ver mi Wrapped 🏆
+              </Button>
+            </div>
+          )}
           <div className="overview-heading">
             <div>
               <div className="eyebrow muted">TU PREPARACIÓN, DE UN VISTAZO</div>
@@ -1829,11 +1997,19 @@ function Index() {
                 Cada kilómetro cuenta<span>.</span>
               </h2>
             </div>
-            <div className="sync-area">
+            <div className="sync-area flex-wrap">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setWrappedOpen(true)}
+                className="h-9 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 text-xs font-semibold text-primary hover:bg-primary/25"
+              >
+                Ver mi Wrapped 🏆
+              </Button>
               <Button
                 variant="outline"
                 onClick={() => setRaceDayOpen(true)}
-                className="h-9 gap-1.5 text-xs"
+                className="h-9 gap-1.5 whitespace-nowrap text-xs"
               >
                 <Flag className="size-3.5" />
                 Estrategia Día D
@@ -2061,18 +2237,29 @@ function Index() {
                   </>
                 )}
               </div>
-              <div className="filters" aria-label="Filtrar sesiones">
-                {["Todas", "Carrera Grupo", "Carrera Suave", "Tirada Larga"].map((f) => (
-                  <Button
-                    key={f}
-                    variant="ghost"
-                    size="sm"
-                    className={filter === f ? "filter-active" : ""}
-                    onClick={() => setFilter(f)}
-                  >
-                    {f === "Todas" ? "Todas las sesiones" : f}
-                  </Button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setWeeklyShareOpen(true)}
+                  className="h-7 shrink-0 whitespace-nowrap border-border/80 bg-background/40 px-2.5 text-[11px] font-medium text-foreground hover:border-primary/50"
+                >
+                  Compartir Semana 📤
+                </Button>
+                <div className="filters" aria-label="Filtrar sesiones">
+                  {["Todas", "Carrera Grupo", "Carrera Suave", "Tirada Larga"].map((f) => (
+                    <Button
+                      key={f}
+                      variant="ghost"
+                      size="sm"
+                      className={filter === f ? "filter-active" : ""}
+                      onClick={() => setFilter(f)}
+                    >
+                      {f === "Todas" ? "Todas las sesiones" : f}
+                    </Button>
+                  ))}
+                </div>
               </div>
             </div>
             <div className="sessions-grid">
@@ -2100,6 +2287,9 @@ function Index() {
                     milestonesList={activeMilestones}
                     modality={activeProfile.modality}
                     elevationGain={activeProfile.elevationGain}
+                    carbsPerGel={effectiveCarbsPerGel}
+                    carbsPerHourTarget={effectiveCarbsPerHour}
+                    hasManualGelsOverride={Boolean(planOverrides[s.id])}
                     onInspect={
                       canInspect && r
                         ? () =>
@@ -2219,7 +2409,11 @@ function Index() {
       <Dialog
         open={config}
         onOpenChange={(open) => {
-          if (open) setProfileNameDraft(activeProfile.name);
+          if (open) {
+            setProfileNameDraft(activeProfile.name);
+            setCarbsPerGelDraft(effectiveCarbsPerGel);
+            setCarbsPerHourDraft(effectiveCarbsPerHour);
+          }
           setConfig(open);
         }}
       >
@@ -2227,8 +2421,8 @@ function Index() {
           <DialogHeader>
             <DialogTitle>Configuración y Perfil</DialogTitle>
             <DialogDescription>
-              Edita tu nombre, conecta Intervals.icu, reconfigura tu preparación o haz copia de
-              seguridad.
+              Edita tu nombre, nutrición en geles, conecta Intervals.icu, reconfigura tu preparación
+              o haz copia de seguridad.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={saveProfileName} className="dialog-form border-b border-border pb-4">
@@ -2249,9 +2443,45 @@ function Index() {
                 </Button>
               </div>
             </label>
+            <div className="form-grid">
+              <label>
+                Carbohidratos por gel (g)
+                <select
+                  name="configCarbsPerGel"
+                  value={carbsPerGelDraft}
+                  onChange={(e) =>
+                    setCarbsPerGelDraft(normalizeCarbsPerGel(Number(e.target.value)))
+                  }
+                  className="mt-1 w-full rounded-[4px] border border-border bg-secondary px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
+                >
+                  {CARBS_PER_GEL_OPTIONS.map((g) => (
+                    <option key={g} value={g}>
+                      {g} g por gel
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Objetivo de ingesta (g/hora)
+                <select
+                  name="configCarbsPerHour"
+                  value={carbsPerHourDraft}
+                  onChange={(e) =>
+                    setCarbsPerHourDraft(normalizeCarbsPerHour(Number(e.target.value)))
+                  }
+                  className="mt-1 w-full rounded-[4px] border border-border bg-secondary px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
+                >
+                  {CARBS_PER_HOUR_OPTIONS.map((rate) => (
+                    <option key={rate} value={rate}>
+                      {rate} g/hora
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <p className="text-[11px] text-muted-foreground">
               {user
-                ? "Tu nombre y plan personalizado se sincronizan automáticamente en tu cuenta en la nube."
+                ? "Tu nombre, pauta nutricional y plan se sincronizan automáticamente en tu cuenta en la nube."
                 : "Se guarda solo en este dispositivo. Inicia sesión en «Guardar en la nube» para mantenerlo en todos tus dispositivos."}
             </p>
           </form>
@@ -2566,6 +2796,8 @@ function Index() {
               : "04:00:00")
         }
         modality={activeProfile.modality}
+        defaultCarbsPerGel={effectiveCarbsPerGel}
+        defaultCarbsPerHourTarget={effectiveCarbsPerHour}
         savedStrategy={raceDayStrategy}
         onSaveStrategy={handleSaveRaceDayStrategy}
       />
@@ -2606,6 +2838,9 @@ function Index() {
         milestonesList={activeMilestones}
         modality={activeProfile.modality}
         elevationGain={activeProfile.elevationGain}
+        carbsPerGel={effectiveCarbsPerGel}
+        carbsPerHourTarget={effectiveCarbsPerHour}
+        hasManualGelsOverride={Boolean(inspectingPlan && planOverrides[inspectingPlan.id])}
         onClose={() => setInspectingPlan(null)}
         onSave={(patch) => {
           if (!inspectingPlan) return;
@@ -2759,6 +2994,9 @@ function Index() {
         milestonesList={activeMilestones}
         modality={activeProfile.modality}
         elevationGain={activeProfile.elevationGain}
+        carbsPerGel={effectiveCarbsPerGel}
+        carbsPerHourTarget={effectiveCarbsPerHour}
+        planOverrides={planOverrides}
         onInspectSession={(s, r) =>
           openActivityDetail({
             key: s.id,
@@ -2831,6 +3069,43 @@ function Index() {
             ?.scrollIntoView({ behavior: "smooth", block: "start" });
         }}
       />
+      <WeeklyShareDialog
+        open={weeklyShareOpen}
+        onOpenChange={setWeeklyShareOpen}
+        initialWeek={typeof selected === "number" ? selected : actualWeek}
+        totalWeeks={totalWeeks}
+        sessions={sessions}
+        results={results}
+        crossTraining={crossTraining}
+        weekLabels={activeWeekLabels}
+        startDate={startDate}
+        raceDate={raceDate}
+        today={today}
+        runnerName={runnerDisplayName}
+        raceTitle={raceDisplayTitle}
+      />
+      <PreparationWrappedDialog
+        open={wrappedOpen}
+        onOpenChange={setWrappedOpen}
+        runnerName={runnerDisplayName}
+        raceTitle={raceDisplayTitle}
+        raceDate={raceDate}
+        targetTime={activeProfile.targetTime}
+        today={today}
+        startDate={startDate}
+        totalWeeks={totalWeeks}
+        sessions={sessions}
+        results={results}
+        crossTraining={crossTraining}
+        activityDetails={activityDetails}
+        shoes={shoes}
+        shoeAssignments={shoeAssignments}
+        garminRunTypes={garminRunTypes}
+        joseMode={isJosePlan}
+        carbsPerGel={effectiveCarbsPerGel}
+        carbsPerHourTarget={effectiveCarbsPerHour}
+        planOverrides={planOverrides}
+      />
     </div>
   );
 }
@@ -2849,6 +3124,9 @@ function SessionCard({
   milestonesList,
   modality,
   elevationGain,
+  carbsPerGel,
+  carbsPerHourTarget,
+  hasManualGelsOverride,
   onInspect,
   onInspectPlan,
   onEdit,
@@ -2868,6 +3146,9 @@ function SessionCard({
   milestonesList: readonly MilestoneSpec[];
   modality?: TargetModality;
   elevationGain?: number;
+  carbsPerGel?: number;
+  carbsPerHourTarget?: number;
+  hasManualGelsOverride?: boolean;
   onInspect?: (() => void) | undefined;
   onInspectPlan?: (() => void) | undefined;
   onEdit: () => void;
@@ -2900,6 +3181,9 @@ function SessionCard({
         milestones: milestonesList,
         modality,
         elevationGain,
+        carbsPerGel,
+        carbsPerHourTarget,
+        respectSessionGels: Boolean(hasManualGelsOverride),
       }),
     [
       s,
@@ -2910,6 +3194,9 @@ function SessionCard({
       milestonesList,
       modality,
       elevationGain,
+      carbsPerGel,
+      carbsPerHourTarget,
+      hasManualGelsOverride,
     ],
   );
 
@@ -3048,9 +3335,11 @@ function SessionCard({
               <Activity />
               {r?.cadence ? `${r.cadence} ppm` : "— ppm"}
             </span>
-            <span>
+            <span data-testid={`session-nutrition-${s.id}`}>
               <ArrowDownToLine />
-              {s.gels} {s.gels === 1 ? "gel" : "geles"}
+              {breakdown.nutrition.gels > 0
+                ? `${breakdown.nutrition.gels} ${breakdown.nutrition.gels === 1 ? "gel" : "geles"} · ${breakdown.nutrition.totalCarbsG} g HC`
+                : "Hidratación general"}
             </span>
           </div>
         </>
@@ -3108,9 +3397,28 @@ function SessionCard({
             </div>
             <div>
               <div className="text-[8px] uppercase tracking-wider text-muted-foreground">
-                Hidratación
+                {breakdown.nutrition.needsGels ? "Nutrición e hidratación" : "Hidratación"}
               </div>
-              <div className="mt-0.5 font-semibold text-foreground">{breakdown.hydration}</div>
+              <div
+                className="mt-0.5 font-semibold text-foreground"
+                data-testid={`session-nutrition-${s.id}`}
+              >
+                {breakdown.nutrition.needsGels ? (
+                  <>
+                    <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                      {breakdown.nutrition.gels} {breakdown.nutrition.gels === 1 ? "gel" : "geles"}{" "}
+                      · {breakdown.nutrition.totalCarbsG} g HC
+                    </span>
+                    {breakdown.nutrition.intervalMinutes !== null && (
+                      <span className="mt-0.5 block text-[10px] font-normal text-muted-foreground">
+                        Cada ~{breakdown.nutrition.intervalMinutes} min con agua
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  breakdown.hydration
+                )}
+              </div>
             </div>
           </div>
           {onInspectPlan && (

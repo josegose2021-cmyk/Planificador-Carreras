@@ -21,15 +21,21 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
+  CARBS_PER_GEL_OPTIONS,
+  CARBS_PER_HOUR_OPTIONS,
   computeHrZones,
   computePlanStartDate,
   computeTrainingPaces,
+  DEFAULT_CARBS_PER_GEL,
+  defaultCarbsPerHourForExperience,
   DEFAULT_SUB4_PROFILE,
   DEFAULT_TRAINING_DAYS,
   duration,
   estimateLthr,
   generateTrainingPlan,
   isDate,
+  normalizeCarbsPerGel,
+  normalizeCarbsPerHour,
   normalizeTrainingDays,
   parseDuration,
   parseFlexibleDuration,
@@ -205,6 +211,18 @@ export function OnboardingWizard({
           : "04:00:00"),
   );
   const [thresholdHr, setThresholdHr] = useState(String(initialProfile?.thresholdHr ?? THRESHOLD));
+  const [carbsPerGel, setCarbsPerGel] = useState<number>(
+    normalizeCarbsPerGel(initialProfile?.carbsPerGel ?? DEFAULT_CARBS_PER_GEL),
+  );
+  const [carbsPerHourTarget, setCarbsPerHourTarget] = useState<number>(
+    normalizeCarbsPerHour(
+      initialProfile?.carbsPerHourTarget ??
+        defaultCarbsPerHourForExperience(initialProfile?.experience ?? "intermediate"),
+    ),
+  );
+  const [carbsPerHourTouched, setCarbsPerHourTouched] = useState(
+    Boolean(initialProfile?.carbsPerHourTarget),
+  );
   const [totalWeeks, setTotalWeeks] = useState(initialProfile?.totalWeeks ?? 21);
   const [sessionsPerWeek, setSessionsPerWeek] = useState<SessionsPerWeek>(
     initialProfile?.sessionsPerWeek ?? 4,
@@ -300,6 +318,8 @@ export function OnboardingWizard({
       sessionsPerWeek,
       trainingDays: normalizeTrainingDays(sessionsPerWeek, trainingDays),
       customMilestones,
+      carbsPerGel,
+      carbsPerHourTarget,
       isExamplePlan: false,
       createdAt: initialProfile?.createdAt ?? new Date().toISOString(),
     }),
@@ -319,6 +339,8 @@ export function OnboardingWizard({
       sessionsPerWeek,
       trainingDays,
       customMilestones,
+      carbsPerGel,
+      carbsPerHourTarget,
       initialProfile?.createdAt,
     ],
   );
@@ -707,7 +729,12 @@ export function OnboardingWizard({
                         key={opt.id}
                         type="button"
                         aria-pressed={selected}
-                        onClick={() => setExperience(opt.id)}
+                        onClick={() => {
+                          setExperience(opt.id);
+                          if (!carbsPerHourTouched) {
+                            setCarbsPerHourTarget(defaultCarbsPerHourForExperience(opt.id));
+                          }
+                        }}
                         className={`flex flex-col items-start justify-between rounded-md border p-3.5 text-left transition-colors ${
                           selected
                             ? "border-primary bg-primary/10"
@@ -989,6 +1016,62 @@ export function OnboardingWizard({
                       </div>
                     ))}
                   </div>
+                </div>
+              </div>
+
+              <div className="rounded-md border border-border bg-background/50 p-3.5 space-y-2.5">
+                <div>
+                  <div className="text-xs font-semibold text-foreground">
+                    Nutrición en tiradas largas y carrera
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Usaremos estos valores para calcular automáticamente los geles y carbohidratos
+                    de tus sesiones largas y la Estrategia Día D.
+                  </p>
+                </div>
+                <div className="form-grid">
+                  <label>
+                    Carbohidratos por gel (g)
+                    <select
+                      name="carbsPerGel"
+                      value={carbsPerGel}
+                      onChange={(e) => setCarbsPerGel(normalizeCarbsPerGel(Number(e.target.value)))}
+                      className="mt-1 w-full rounded-[4px] border border-border bg-secondary px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
+                    >
+                      {CARBS_PER_GEL_OPTIONS.map((g) => (
+                        <option key={g} value={g}>
+                          {g} g por gel
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Objetivo de ingesta (g/hora)
+                    <select
+                      name="carbsPerHourTarget"
+                      value={carbsPerHourTarget}
+                      onChange={(e) => {
+                        setCarbsPerHourTouched(true);
+                        setCarbsPerHourTarget(normalizeCarbsPerHour(Number(e.target.value)));
+                      }}
+                      className="mt-1 w-full rounded-[4px] border border-border bg-secondary px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
+                    >
+                      {CARBS_PER_HOUR_OPTIONS.map((rate) => (
+                        <option key={rate} value={rate}>
+                          {rate} g/hora
+                          {rate === 45
+                            ? " (Principiante)"
+                            : rate === 60
+                              ? " (Intermedio)"
+                              : rate === 75
+                                ? " (Experimentado)"
+                                : rate === 90
+                                  ? " (Alto rendimiento)"
+                                  : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
               </div>
             </div>

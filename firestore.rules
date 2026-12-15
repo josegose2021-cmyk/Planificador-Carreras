@@ -105,8 +105,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'ownerId', 'profileId', 'name', 'raceName', 'raceDate', 'modality',
-          'elevationGain', 'age', 'customMilestones', 'experience',
-          'recentDistance', 'recentTime', 'targetTime', 'thresholdHr', 'totalWeeks',
+          'elevationGain', 'age', 'customMilestones', 'carbsPerGel', 'carbsPerHourTarget',
+          'experience', 'recentDistance', 'recentTime', 'targetTime', 'thresholdHr', 'totalWeeks',
           'sessionsPerWeek', 'trainingDays', 'isExamplePlan', 'profileCreatedAt', 'updatedAt'
         ]) &&
         data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
@@ -118,6 +118,8 @@ service cloud.firestore {
         (!('elevationGain' in data) || (data.elevationGain is number && data.elevationGain >= 0 && data.elevationGain <= 20000)) &&
         (!('age' in data) || (data.age is number && data.age >= 15 && data.age <= 90)) &&
         (!('customMilestones' in data) || isValidCustomMilestones(data.customMilestones)) &&
+        (!('carbsPerGel' in data) || (data.carbsPerGel is number && data.carbsPerGel >= 10 && data.carbsPerGel <= 80)) &&
+        (!('carbsPerHourTarget' in data) || (data.carbsPerHourTarget is number && data.carbsPerHourTarget >= 15 && data.carbsPerHourTarget <= 120)) &&
         data.experience in ['beginner', 'intermediate', 'experienced'] &&
         data.recentDistance in ['', '10k', 'hm'] &&
         data.recentTime is string && data.recentTime.size() <= 16 &&
@@ -309,12 +311,17 @@ service cloud.firestore {
 
     function isValidRaceDayStrategy(data) {
       return data.keys().hasAll(['ownerId', 'strategyId', 'targetTime', 'strategy', 'gels', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerId', 'strategyId', 'targetTime', 'strategy', 'gels', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'strategyId', 'targetTime', 'strategy', 'gels',
+          'carbsPerGel', 'carbsPerHourTarget', 'updatedAt'
+        ]) &&
         data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
         data.strategyId is string && data.strategyId.size() >= 1 && data.strategyId.size() <= 128 &&
         data.targetTime is string && data.targetTime.size() >= 1 && data.targetTime.size() <= 16 &&
         data.strategy in ['constant', 'negative'] &&
         data.gels is number && data.gels >= 1 && data.gels <= 20 &&
+        (!('carbsPerGel' in data) || (data.carbsPerGel is number && data.carbsPerGel >= 10 && data.carbsPerGel <= 80)) &&
+        (!('carbsPerHourTarget' in data) || (data.carbsPerHourTarget is number && data.carbsPerHourTarget >= 15 && data.carbsPerHourTarget <= 120)) &&
         data.updatedAt is timestamp;
     }
 
@@ -359,6 +366,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'raceName', 'raceDate', 'modality', 'elevationGain', 'age', 'customMilestones',
+            'carbsPerGel', 'carbsPerHourTarget',
             'experience', 'recentDistance', 'recentTime', 'targetTime', 'thresholdHr', 'totalWeeks',
             'sessionsPerWeek', 'trainingDays', 'isExamplePlan', 'profileCreatedAt', 'updatedAt'
           ]);
@@ -655,7 +663,9 @@ service cloud.firestore {
           incoming().ownerId == existing().ownerId &&
           incoming().strategyId == existing().strategyId &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['targetTime', 'strategy', 'gels', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'targetTime', 'strategy', 'gels', 'carbsPerGel', 'carbsPerHourTarget', 'updatedAt'
+          ]);
         allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
       }
     }

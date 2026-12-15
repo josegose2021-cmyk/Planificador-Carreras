@@ -46,6 +46,9 @@ export function PlannedSessionDialog({
   milestonesList,
   modality,
   elevationGain,
+  carbsPerGel,
+  carbsPerHourTarget,
+  hasManualGelsOverride = false,
   onClose,
   onSave,
   onRestoreOriginal,
@@ -60,6 +63,9 @@ export function PlannedSessionDialog({
   milestonesList: readonly MilestoneSpec[];
   modality?: TargetModality;
   elevationGain?: number;
+  carbsPerGel?: number;
+  carbsPerHourTarget?: number;
+  hasManualGelsOverride?: boolean;
   onClose: () => void;
   onSave: (patch: PlannedSessionPatch) => void;
   onRestoreOriginal: () => void;
@@ -85,6 +91,9 @@ export function PlannedSessionDialog({
             milestonesList={milestonesList}
             modality={modality}
             elevationGain={elevationGain}
+            carbsPerGel={carbsPerGel}
+            carbsPerHourTarget={carbsPerHourTarget}
+            hasManualGelsOverride={hasManualGelsOverride}
             onSave={onSave}
             onRestoreOriginal={onRestoreOriginal}
             onSwitchToRegister={onSwitchToRegister}
@@ -105,6 +114,9 @@ function PlannedSessionForm({
   milestonesList,
   modality,
   elevationGain,
+  carbsPerGel,
+  carbsPerHourTarget,
+  hasManualGelsOverride,
   onSave,
   onRestoreOriginal,
   onSwitchToRegister,
@@ -118,14 +130,46 @@ function PlannedSessionForm({
   milestonesList: readonly MilestoneSpec[];
   modality?: TargetModality;
   elevationGain?: number;
+  carbsPerGel?: number;
+  carbsPerHourTarget?: number;
+  hasManualGelsOverride: boolean;
   onSave: (patch: PlannedSessionPatch) => void;
   onRestoreOriginal: () => void;
   onSwitchToRegister: () => void;
 }) {
   const days = useMemo(() => weekDays(session.date), [session.date]);
+  const initialAutoBreakdown = useMemo(
+    () =>
+      sessionBreakdown(session, {
+        totalWeeks,
+        weekLabels: weekLabelsMap,
+        thresholdHr,
+        targetSeconds,
+        milestones: milestonesList,
+        modality,
+        elevationGain,
+        carbsPerGel,
+        carbsPerHourTarget,
+      }),
+    [
+      session,
+      totalWeeks,
+      weekLabelsMap,
+      thresholdHr,
+      targetSeconds,
+      milestonesList,
+      modality,
+      elevationGain,
+      carbsPerGel,
+      carbsPerHourTarget,
+    ],
+  );
   const [type, setType] = useState<SessionType>(session.type);
   const [kmStr, setKmStr] = useState(String(session.km));
-  const [gelsStr, setGelsStr] = useState(String(session.gels));
+  const [gelsEdited, setGelsEdited] = useState(hasManualGelsOverride);
+  const [gelsStr, setGelsStr] = useState(
+    hasManualGelsOverride ? String(session.gels) : String(initialAutoBreakdown.nutrition.gels),
+  );
   const [goal, setGoal] = useState(session.goal);
   const [date, setDate] = useState(session.date);
   const [error, setError] = useState("");
@@ -159,6 +203,9 @@ function PlannedSessionForm({
         milestones: milestonesList,
         modality,
         elevationGain,
+        carbsPerGel,
+        carbsPerHourTarget,
+        respectSessionGels: gelsEdited,
       }),
     [
       draftSession,
@@ -169,13 +216,45 @@ function PlannedSessionForm({
       milestonesList,
       modality,
       elevationGain,
+      carbsPerGel,
+      carbsPerHourTarget,
+      gelsEdited,
     ],
   );
 
+  const originalAutoGels = useMemo(
+    () =>
+      sessionBreakdown(originalSession, {
+        totalWeeks,
+        weekLabels: weekLabelsMap,
+        thresholdHr,
+        targetSeconds,
+        milestones: milestonesList,
+        modality,
+        elevationGain,
+        carbsPerGel,
+        carbsPerHourTarget,
+      }).nutrition.gels,
+    [
+      originalSession,
+      totalWeeks,
+      weekLabelsMap,
+      thresholdHr,
+      targetSeconds,
+      milestonesList,
+      modality,
+      elevationGain,
+      carbsPerGel,
+      carbsPerHourTarget,
+    ],
+  );
+
+  const displayedGels = gelsEdited ? previewGels : breakdown.nutrition.gels;
   const hasChangesVsOriginal =
     type !== originalSession.type ||
     Math.abs(previewKm - originalSession.km) > 0.001 ||
-    previewGels !== originalSession.gels ||
+    (gelsEdited && previewGels !== originalAutoGels) ||
+    hasManualGelsOverride ||
     (goal.trim() || originalSession.goal) !== originalSession.goal ||
     date !== originalSession.date;
 
@@ -186,7 +265,7 @@ function PlannedSessionForm({
       setError("Introduce una distancia objetivo entre 0 y 300 km.");
       return;
     }
-    const gelsValue = Number(gelsStr);
+    const gelsValue = gelsEdited ? Number(gelsStr) : breakdown.nutrition.gels;
     if (!Number.isFinite(gelsValue) || gelsValue < 0 || gelsValue > 30) {
       setError("Introduce un número de geles entre 0 y 30.");
       return;
@@ -322,8 +401,11 @@ function PlannedSessionForm({
               min="0"
               max="30"
               step="1"
-              value={gelsStr}
-              onChange={(e) => setGelsStr(e.target.value)}
+              value={gelsEdited ? gelsStr : String(displayedGels)}
+              onChange={(e) => {
+                setGelsEdited(true);
+                setGelsStr(e.target.value);
+              }}
               required
             />
           </label>

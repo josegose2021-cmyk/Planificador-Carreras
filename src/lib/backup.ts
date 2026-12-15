@@ -140,6 +140,17 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
         .slice(0, 20)
     : undefined;
 
+  const carbsPerGelRaw = Number(rawProfile["carbsPerGel"]);
+  const carbsPerGel =
+    rawProfile["carbsPerGel"] !== undefined && Number.isFinite(carbsPerGelRaw)
+      ? Math.max(10, Math.min(80, Math.round(carbsPerGelRaw)))
+      : undefined;
+  const carbsPerHourRaw = Number(rawProfile["carbsPerHourTarget"]);
+  const carbsPerHourTarget =
+    rawProfile["carbsPerHourTarget"] !== undefined && Number.isFinite(carbsPerHourRaw)
+      ? Math.max(15, Math.min(120, Math.round(carbsPerHourRaw)))
+      : undefined;
+
   const profile: RunnerProfile = {
     name: String(rawProfile["name"] ?? "Corredor").slice(0, 80),
     ...(raceName ? { raceName: raceName.slice(0, 120) } : {}),
@@ -156,6 +167,8 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
     sessionsPerWeek,
     trainingDays: rawDays.length > 0 ? rawDays : ([0, 2, 3, 5] as WeekdayIndex[]),
     ...(customMilestones && customMilestones.length > 0 ? { customMilestones } : {}),
+    ...(carbsPerGel !== undefined ? { carbsPerGel } : {}),
+    ...(carbsPerHourTarget !== undefined ? { carbsPerHourTarget } : {}),
     ...(typeof rawProfile["isExamplePlan"] === "boolean"
       ? { isExamplePlan: rawProfile["isExamplePlan"] }
       : {}),

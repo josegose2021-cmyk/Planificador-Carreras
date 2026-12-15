@@ -223,6 +223,14 @@ function sanitizeSettings(uid: string, settings: CloudSettings) {
 
 export function toRaceDayStrategyFields(uid: string, strategy: RaceDayStrategy) {
   const pacing: RacePacingStrategy = strategy.strategy === "negative" ? "negative" : "constant";
+  const carbsPerGel =
+    typeof strategy.carbsPerGel === "number" && Number.isFinite(strategy.carbsPerGel)
+      ? clamp(Math.round(strategy.carbsPerGel), 10, 80)
+      : undefined;
+  const carbsPerHourTarget =
+    typeof strategy.carbsPerHourTarget === "number" && Number.isFinite(strategy.carbsPerHourTarget)
+      ? clamp(Math.round(strategy.carbsPerHourTarget), 15, 120)
+      : undefined;
   return {
     ownerId: uid,
     strategyId: "current",
@@ -232,6 +240,8 @@ export function toRaceDayStrategyFields(uid: string, strategy: RaceDayStrategy) 
         .slice(0, 16) || "04:00:00",
     strategy: pacing,
     gels: clamp(Math.round(Number(strategy.gels) || 1), 1, 20),
+    ...(carbsPerGel !== undefined ? { carbsPerGel } : {}),
+    ...(carbsPerHourTarget !== undefined ? { carbsPerHourTarget } : {}),
   };
 }
 
@@ -248,10 +258,22 @@ export function parseRaceDayStrategyDoc(data: Record<string, unknown>): RaceDayS
   const strategy: RacePacingStrategy = data["strategy"] === "negative" ? "negative" : "constant";
   const gelsRaw = Number(data["gels"]);
   const gels = Number.isFinite(gelsRaw) ? clamp(Math.round(gelsRaw), 1, 20) : 1;
+  const carbsPerGelRaw = Number(data["carbsPerGel"]);
+  const carbsPerGel =
+    data["carbsPerGel"] !== undefined && Number.isFinite(carbsPerGelRaw)
+      ? clamp(Math.round(carbsPerGelRaw), 10, 80)
+      : undefined;
+  const carbsPerHourRaw = Number(data["carbsPerHourTarget"]);
+  const carbsPerHourTarget =
+    data["carbsPerHourTarget"] !== undefined && Number.isFinite(carbsPerHourRaw)
+      ? clamp(Math.round(carbsPerHourRaw), 15, 120)
+      : undefined;
   return {
     targetTime: targetTime.slice(0, 16),
     strategy,
     gels,
+    ...(carbsPerGel !== undefined ? { carbsPerGel } : {}),
+    ...(carbsPerHourTarget !== undefined ? { carbsPerHourTarget } : {}),
   };
 }
 
@@ -315,6 +337,14 @@ export function toRunnerProfileFields(uid: string, profile: RunnerProfile) {
       ? clamp(Math.round(profile.age), 15, 90)
       : undefined;
   const customMilestones = sanitizeCustomMilestones(profile.customMilestones);
+  const carbsPerGel =
+    typeof profile.carbsPerGel === "number" && Number.isFinite(profile.carbsPerGel)
+      ? clamp(Math.round(profile.carbsPerGel), 10, 80)
+      : undefined;
+  const carbsPerHourTarget =
+    typeof profile.carbsPerHourTarget === "number" && Number.isFinite(profile.carbsPerHourTarget)
+      ? clamp(Math.round(profile.carbsPerHourTarget), 15, 120)
+      : undefined;
   return {
     ownerId: uid,
     profileId: "current",
@@ -329,6 +359,8 @@ export function toRunnerProfileFields(uid: string, profile: RunnerProfile) {
     ...(elevationGain !== undefined ? { elevationGain } : {}),
     ...(age !== undefined ? { age } : {}),
     ...(customMilestones.length > 0 ? { customMilestones } : {}),
+    ...(carbsPerGel !== undefined ? { carbsPerGel } : {}),
+    ...(carbsPerHourTarget !== undefined ? { carbsPerHourTarget } : {}),
     experience,
     recentDistance,
     recentTime: String(profile.recentTime ?? "")
@@ -384,6 +416,16 @@ export function parseRunnerProfileDoc(data: Record<string, unknown>): RunnerProf
       ? Math.round(ageRaw)
       : undefined;
   const customMilestones = sanitizeCustomMilestones(data["customMilestones"]);
+  const carbsPerGelRaw = Number(data["carbsPerGel"]);
+  const carbsPerGel =
+    data["carbsPerGel"] !== undefined && Number.isFinite(carbsPerGelRaw)
+      ? clamp(Math.round(carbsPerGelRaw), 10, 80)
+      : undefined;
+  const carbsPerHourRaw = Number(data["carbsPerHourTarget"]);
+  const carbsPerHourTarget =
+    data["carbsPerHourTarget"] !== undefined && Number.isFinite(carbsPerHourRaw)
+      ? clamp(Math.round(carbsPerHourRaw), 15, 120)
+      : undefined;
   return {
     name: String(data["name"] ?? "")
       .trim()
@@ -405,6 +447,8 @@ export function parseRunnerProfileDoc(data: Record<string, unknown>): RunnerProf
     sessionsPerWeek,
     trainingDays: sanitizeTrainingDays(data["trainingDays"]),
     ...(customMilestones.length > 0 ? { customMilestones } : {}),
+    ...(carbsPerGel !== undefined ? { carbsPerGel } : {}),
+    ...(carbsPerHourTarget !== undefined ? { carbsPerHourTarget } : {}),
     ...(typeof data["isExamplePlan"] === "boolean" ? { isExamplePlan: data["isExamplePlan"] } : {}),
     ...(profileCreatedAt ? { createdAt: profileCreatedAt.slice(0, 40) } : {}),
   };

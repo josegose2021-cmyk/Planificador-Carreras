@@ -22,6 +22,8 @@ import {
   detectGarminRunType,
   runTypeHeadline,
   sessionBreakdown,
+  computeSessionNutrition,
+  computeRaceDaySchedule,
   DEFAULT_SUB4_PROFILE,
   generateTrainingPlan,
 } from "./training";
@@ -415,5 +417,84 @@ describe("plan personalizado de José (S5, S12 y S19 + hitos)", () => {
     expect(sessionBreakdown(w19.find((s) => s.id === "w19-s4")!).targetPace).not.toContain(
       "undefined",
     );
+  });
+
+  it("calcula geles y carbohidratos automáticamente por duración en sesiones largas y solo hidratación en cortas", () => {
+    const longSession = plan.find((s) => s.id === "w14-s4")!; // 32 km tirada larga
+    const shortSession = plan.find((s) => s.id === "w1-s1")!; // 8 km series
+
+    const longHighCarb = sessionBreakdown(longSession, {
+      carbsPerGel: 30,
+      carbsPerHourTarget: 60,
+    });
+    expect(longHighCarb.nutrition.needsGels).toBe(true);
+    expect(longHighCarb.nutrition.estimatedMinutes).toBeGreaterThanOrEqual(75);
+    expect(longHighCarb.nutrition.gels).toBeGreaterThanOrEqual(6);
+    expect(longHighCarb.nutrition.totalCarbsG).toBe(longHighCarb.nutrition.gels * 30);
+    expect(longHighCarb.hydration).toContain(`${longHighCarb.nutrition.totalCarbsG} g HC`);
+
+    const longSmallGel = sessionBreakdown(longSession, {
+      carbsPerGel: 20,
+      carbsPerHourTarget: 75,
+    });
+    expect(longSmallGel.nutrition.gels).toBeGreaterThan(longHighCarb.nutrition.gels);
+
+    const shortBreakdown = sessionBreakdown(shortSession, {
+      carbsPerGel: 25,
+      carbsPerHourTarget: 60,
+    });
+    expect(shortBreakdown.nutrition.needsGels).toBe(false);
+    expect(shortBreakdown.nutrition.gels).toBe(0);
+    expect(shortBreakdown.nutrition.totalCarbsG).toBe(0);
+    expect(shortBreakdown.hydration).toMatch(/Hidratación general/i);
+
+    const directShort = computeSessionNutrition({
+      estimatedMinMinutes: 45,
+      estimatedMaxMinutes: 55,
+      carbsPerGel: 25,
+      carbsPerHourTarget: 60,
+    });
+    expect(directShort.gels).toBe(0);
+    expect(directShort.needsGels).toBe(false);
+  });
+
+  it("genera el cronograma cronológico de Día D con pre-salida, minuto, km y gramos acumulados", () => {
+    const constantSchedule = computeRaceDaySchedule({
+      targetSeconds: 14400, // 4h
+      modality: "marathon",
+      strategy: "constant",
+      carbsPerGel: 30,
+      carbsPerHourTarget: 60,
+    });
+
+    expect(constantSchedule.totalCarbsTargetG).toBe(240);
+    expect(constantSchedule.recommendedGels).toBe(8);
+    expect(constantSchedule.plannedGels).toBe(8);
+    expect(constantSchedule.totalPlannedCarbsG).toBe(240);
+    expect(constantSchedule.hasPreRaceIntake).toBe(true);
+    expect(constantSchedule.items[0]).toMatchObject({
+      code: "PRE",
+      isPreRace: true,
+      minute: -15,
+      carbsG: 30,
+    });
+
+    const raceGels = constantSchedule.items.filter((i) => !i.isPreRace);
+    expect(raceGels).toHaveLength(8);
+    expect(raceGels[0].cumulativeCarbsG).toBe(30);
+    expect(raceGels[7].cumulativeCarbsG).toBe(240);
+    expect(raceGels[0].minute).toBeLessThan(raceGels[1].minute);
+    expect(raceGels[0].km).toBeLessThan(raceGels[1].km);
+    expect(raceGels[0].recommendation).toMatch(/agua|avituallamiento/i);
+
+    const negativeSchedule = computeRaceDaySchedule({
+      targetSeconds: 14400,
+      modality: "marathon",
+      strategy: "negative",
+      carbsPerGel: 30,
+      carbsPerHourTarget: 60,
+    });
+    const negFirstGel = negativeSchedule.items.find((i) => i.code === "G1")!;
+    expect(negFirstGel.km).toBeLessThan(raceGels[0].km);
   });
 });

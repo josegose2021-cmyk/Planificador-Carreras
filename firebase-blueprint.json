@@ -535,6 +535,18 @@
           "type": "array",
           "description": "Custom preparatory milestones or races configured by the runner."
         },
+        "carbsPerGel": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 80,
+          "description": "Carbohydrate grams per gel unit."
+        },
+        "carbsPerHourTarget": {
+          "type": "number",
+          "minimum": 15,
+          "maximum": 120,
+          "description": "Target carbohydrate intake in grams per hour."
+        },
         "experience": {
           "type": "string",
           "enum": ["beginner", "intermediate", "experienced"]
@@ -723,6 +735,16 @@
           "type": "number",
           "minimum": 1,
           "maximum": 20
+        },
+        "carbsPerGel": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 80
+        },
+        "carbsPerHourTarget": {
+          "type": "number",
+          "minimum": 15,
+          "maximum": 120
         },
         "updatedAt": {
           "type": "string",

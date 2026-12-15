@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Flag, Trophy, Clock, Zap, Droplet } from "lucide-react";
+import { Flag, Zap, Droplet, Clock } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -7,7 +7,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -18,15 +17,34 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import type { RaceDayStrategy, RacePacingStrategy, TargetModality } from "@/lib/training";
+import {
+  CARBS_PER_GEL_OPTIONS,
+  CARBS_PER_HOUR_OPTIONS,
+  computeRaceDaySchedule,
+  DEFAULT_CARBS_PER_GEL,
+  DEFAULT_CARBS_PER_HOUR,
+  normalizeCarbsPerGel,
+  normalizeCarbsPerHour,
+  type RaceDayStrategy,
+  type RacePacingStrategy,
+  type TargetModality,
+} from "@/lib/training";
 
-const GEL_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+const CARBS_HOUR_LABELS: Record<number, string> = {
+  30: "30 g/hora · Base suave",
+  45: "45 g/hora · Principiante",
+  60: "60 g/hora · Estándar / Intermedio",
+  75: "75 g/hora · Avanzado",
+  90: "90 g/hora · Alto rendimiento",
+};
 
 export function RaceDayDialog({
   open,
   onOpenChange,
   defaultTargetTime = "04:00:00",
   modality = "marathon",
+  defaultCarbsPerGel,
+  defaultCarbsPerHourTarget,
   savedStrategy,
   onSaveStrategy,
 }: {
@@ -34,57 +52,90 @@ export function RaceDayDialog({
   onOpenChange: (open: boolean) => void;
   defaultTargetTime?: string;
   modality?: TargetModality;
+  defaultCarbsPerGel?: number;
+  defaultCarbsPerHourTarget?: number;
   savedStrategy?: RaceDayStrategy | null;
   onSaveStrategy?: (next: RaceDayStrategy) => void;
 }) {
   const isHalf = modality === "half-marathon";
   const isTrail = modality === "long-trail";
+
+  const parseSeconds = (str: string): number => {
+    const parts = str.split(":").map(Number);
+    if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
+      return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    }
+    if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
+      return parts[0] * 60 + parts[1];
+    }
+    return isHalf ? 6300 : isTrail ? 18000 : 14400;
+  };
+
+  const initialCarbsGel = normalizeCarbsPerGel(
+    savedStrategy?.carbsPerGel ?? defaultCarbsPerGel ?? DEFAULT_CARBS_PER_GEL,
+  );
+  const initialCarbsHour = normalizeCarbsPerHour(
+    savedStrategy?.carbsPerHourTarget ?? defaultCarbsPerHourTarget ?? DEFAULT_CARBS_PER_HOUR,
+  );
+
   const [targetTimeStr, setTargetTimeStr] = useState(
     savedStrategy?.targetTime || defaultTargetTime,
   );
   const [strategy, setStrategy] = useState<RacePacingStrategy>(
     savedStrategy?.strategy ?? "constant",
   );
-  const [gelCount, setGelCount] = useState<number>(savedStrategy?.gels ?? (isHalf ? 2 : 5));
+  const [carbsPerGel, setCarbsPerGel] = useState<number>(initialCarbsGel);
+  const [carbsPerHourTarget, setCarbsPerHourTarget] = useState<number>(initialCarbsHour);
 
   useEffect(() => {
     if (open) {
-      setTargetTimeStr(savedStrategy?.targetTime || defaultTargetTime);
-      setStrategy(savedStrategy?.strategy ?? "constant");
-      setGelCount(savedStrategy?.gels ?? (isHalf ? 2 : 5));
+      const nextTime = savedStrategy?.targetTime || defaultTargetTime;
+      const nextStrat = savedStrategy?.strategy ?? "constant";
+      const nextCarbsGel = normalizeCarbsPerGel(
+        savedStrategy?.carbsPerGel ?? defaultCarbsPerGel ?? DEFAULT_CARBS_PER_GEL,
+      );
+      const nextCarbsHour = normalizeCarbsPerHour(
+        savedStrategy?.carbsPerHourTarget ?? defaultCarbsPerHourTarget ?? DEFAULT_CARBS_PER_HOUR,
+      );
+      setTargetTimeStr(nextTime);
+      setStrategy(nextStrat);
+      setCarbsPerGel(nextCarbsGel);
+      setCarbsPerHourTarget(nextCarbsHour);
     }
-  }, [open, defaultTargetTime, isHalf, savedStrategy]);
+  }, [open, defaultTargetTime, defaultCarbsPerGel, defaultCarbsPerHourTarget, savedStrategy]);
 
   const commitStrategy = (patch?: Partial<RaceDayStrategy>) => {
     if (!onSaveStrategy) return;
     const nextTargetTime = (patch?.targetTime ?? targetTimeStr).trim() || defaultTargetTime;
     const nextStrategy = patch?.strategy ?? strategy;
-    const nextGels = Math.max(1, Math.min(20, Math.round(patch?.gels ?? gelCount)));
+    const nextCarbsPerGel = normalizeCarbsPerGel(patch?.carbsPerGel ?? carbsPerGel);
+    const nextCarbsPerHour = normalizeCarbsPerHour(patch?.carbsPerHourTarget ?? carbsPerHourTarget);
+    const nextGels = computeRaceDaySchedule({
+      targetSeconds: parseSeconds(nextTargetTime),
+      modality,
+      strategy: nextStrategy,
+      carbsPerGel: nextCarbsPerGel,
+      carbsPerHourTarget: nextCarbsPerHour,
+    }).recommendedGels;
+
     if (
       savedStrategy &&
       savedStrategy.targetTime === nextTargetTime &&
       savedStrategy.strategy === nextStrategy &&
-      savedStrategy.gels === nextGels
+      savedStrategy.gels === nextGels &&
+      savedStrategy.carbsPerGel === nextCarbsPerGel &&
+      savedStrategy.carbsPerHourTarget === nextCarbsPerHour
     ) {
       return;
     }
+
     onSaveStrategy({
       targetTime: nextTargetTime,
       strategy: nextStrategy,
       gels: nextGels,
+      carbsPerGel: nextCarbsPerGel,
+      carbsPerHourTarget: nextCarbsPerHour,
     });
-  };
-
-  // Parse targetTimeStr (HH:MM:SS or MM:SS) to total seconds
-  const parseSeconds = (str: string): number => {
-    const parts = str.split(":").map(Number);
-    if (parts.length === 3) {
-      return parts[0] * 3600 + parts[1] * 60 + parts[2];
-    }
-    if (parts.length === 2) {
-      return parts[0] * 60 + parts[1];
-    }
-    return isHalf ? 6300 : isTrail ? 18000 : 14400;
   };
 
   const formatTime = (totalSec: number): string => {
@@ -107,7 +158,6 @@ export function RaceDayDialog({
   const totalKm = isHalf ? 21.0975 : 42.195;
   const basePaceSec = totalSec / totalKm;
 
-  // Split distances in km
   const splitDistances = isHalf
     ? [5, 10, 15, 20, 21.0975]
     : [5, 10, 15, 21.097, 25, 30, 35, 40, 42.195];
@@ -115,15 +165,6 @@ export function RaceDayDialog({
   const halfSplitKm = isHalf ? 10.5 : 21.097;
 
   const splits = splitDistances.map((km) => {
-    let paceMultiplier = 1;
-    if (strategy === "negative") {
-      // First half slightly slower (+1%), second half slightly faster (-1.5%)
-      if (km <= halfSplitKm) {
-        paceMultiplier = 1.01;
-      } else {
-        paceMultiplier = 0.985;
-      }
-    }
     let splitSec = 0;
     if (strategy === "negative") {
       const firstHalfSec = halfSplitKm * basePaceSec * 1.01;
@@ -158,20 +199,20 @@ export function RaceDayDialog({
     };
   });
 
-  // Gels plan calculation
-  const gelsList = Array.from({ length: gelCount }, (_, i) => {
-    const startKm = isHalf ? 5 : 8;
-    const endKm = isHalf ? 18 : 38;
-    const span = Math.max(5, endKm - startKm);
-    const intervalKm = span / (gelCount + 1);
-    const km = Math.round((startKm + (i + 1) * intervalKm) * 10) / 10;
-    const estSec = km * basePaceSec;
-    return {
-      index: i + 1,
-      km,
-      timeStr: formatTime(estSec),
-    };
+  const schedule = computeRaceDaySchedule({
+    targetSeconds: totalSec,
+    modality,
+    strategy,
+    carbsPerGel,
+    carbsPerHourTarget,
   });
+
+  const gelOptions = Array.from(new Set([...CARBS_PER_GEL_OPTIONS, carbsPerGel])).sort(
+    (a, b) => a - b,
+  );
+  const hourOptions = Array.from(new Set([...CARBS_PER_HOUR_OPTIONS, carbsPerHourTarget])).sort(
+    (a, b) => a - b,
+  );
 
   return (
     <Dialog
@@ -200,12 +241,12 @@ export function RaceDayDialog({
             Estrategia de carrera y avituallamiento
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            Simula tus tiempos de paso cada 5 km y tu plan de geles e hidratación para clavar tu
-            objetivo de {isHalf ? "media maratón" : isTrail ? "trail" : "maratón"}.
+            Simula tus tiempos de paso y calcula automáticamente el número de geles y el cronograma
+            de tomas a partir de tu objetivo de ingesta (g/hora) y gramos por gel.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-md border border-border bg-background/50 p-4">
+        <div className="mt-4 grid grid-cols-1 gap-3 rounded-md border border-border bg-background/50 p-4 sm:grid-cols-2">
           <div>
             <Label className="text-[11px] text-muted-foreground">Tiempo Objetivo (HH:MM:SS)</Label>
             <Input
@@ -235,23 +276,49 @@ export function RaceDayDialog({
               </SelectContent>
             </Select>
           </div>
+
           <div>
-            <Label className="text-[11px] text-muted-foreground">Número de Geles</Label>
+            <Label className="text-[11px] text-muted-foreground">Carbohidratos por gel (g)</Label>
             <Select
-              value={String(gelCount)}
+              value={String(carbsPerGel)}
               onValueChange={(val) => {
-                const next = Number(val);
-                setGelCount(next);
-                commitStrategy({ gels: next });
+                const nextGrams = normalizeCarbsPerGel(Number(val));
+                setCarbsPerGel(nextGrams);
+                commitStrategy({ carbsPerGel: nextGrams, carbsPerHourTarget });
               }}
             >
-              <SelectTrigger aria-label="Número de Geles" className="mt-1 h-8 text-xs">
+              <SelectTrigger aria-label="Carbohidratos por gel (g)" className="mt-1 h-8 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {GEL_OPTIONS.map((count) => (
-                  <SelectItem key={count} value={String(count)}>
-                    {count} {count === 1 ? "Gel" : "Geles"}
+                {gelOptions.map((g) => (
+                  <SelectItem key={g} value={String(g)}>
+                    {g} g por gel
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div>
+            <Label className="text-[11px] text-muted-foreground">
+              Objetivo de ingesta (g/hora)
+            </Label>
+            <Select
+              value={String(carbsPerHourTarget)}
+              onValueChange={(val) => {
+                const nextRate = normalizeCarbsPerHour(Number(val));
+                setCarbsPerHourTarget(nextRate);
+                commitStrategy({ carbsPerGel, carbsPerHourTarget: nextRate });
+              }}
+            >
+              <SelectTrigger aria-label="Objetivo de ingesta (g/hora)" className="mt-1 h-8 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {hourOptions.map((rate) => (
+                  <SelectItem key={rate} value={String(rate)}>
+                    {CARBS_HOUR_LABELS[rate] ?? `${rate} g/hora`}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -263,18 +330,18 @@ export function RaceDayDialog({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground">
             Tabla de pasos por kilómetro
           </h3>
-          <div className="rounded-md border border-border overflow-hidden">
+          <div className="overflow-hidden rounded-md border border-border">
             <table className="w-full text-left text-xs">
-              <thead className="bg-secondary/50 text-muted-foreground border-b border-border">
+              <thead className="border-b border-border bg-secondary/50 text-muted-foreground">
                 <tr>
                   <th className="p-2.5 font-semibold">Punto</th>
                   <th className="p-2.5 font-semibold">Ritmo medio</th>
-                  <th className="p-2.5 font-semibold text-right">Tiempo estimado</th>
+                  <th className="p-2.5 text-right font-semibold">Tiempo estimado</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border bg-background/40">
                 {splits.map((s) => (
-                  <tr key={s.km} className="hover:bg-accent/50 transition-colors">
+                  <tr key={s.km} className="transition-colors hover:bg-accent/50">
                     <td className="p-2.5 font-medium text-foreground">{s.label}</td>
                     <td className="p-2.5 text-muted-foreground">{s.paceStr} /km</td>
                     <td className="p-2.5 text-right font-bold text-primary">{s.timeStr}</td>
@@ -289,27 +356,86 @@ export function RaceDayDialog({
           <div className="flex items-center gap-2">
             <Zap className="size-4 text-amber-400" />
             <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground">
-              Plan de avituallamiento y geles
+              Cronograma de avituallamiento y carbohidratos
             </h3>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {gelsList.map((gel) => (
+
+          <div
+            className="grid grid-cols-1 gap-2 rounded-md border border-border bg-background/60 p-3 text-xs sm:grid-cols-3"
+            data-testid="race-day-nutrition-summary"
+          >
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                Carbohidratos objetivo
+              </div>
+              <div className="mt-0.5 font-bold text-foreground">
+                {schedule.totalCarbsTargetG} g HC{" "}
+                <span className="text-[11px] font-normal text-muted-foreground">
+                  ({carbsPerHourTarget} g/h)
+                </span>
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                Geles calculados
+              </div>
+              <div className="mt-0.5 font-bold text-primary">
+                {schedule.recommendedGels} {schedule.recommendedGels === 1 ? "gel" : "geles"} ·{" "}
+                {schedule.totalPlannedCarbsG} g HC
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                Aporte por unidad
+              </div>
+              <div className="mt-0.5 font-semibold text-foreground">{carbsPerGel} g / gel</div>
+            </div>
+          </div>
+
+          <div className="space-y-2" data-testid="race-day-nutrition-timeline">
+            {schedule.items.map((item) => (
               <div
-                key={gel.index}
-                className="rounded-md border border-border bg-background/60 p-3 flex items-center justify-between"
+                key={item.id}
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 ${
+                  item.isPreRace
+                    ? "border-amber-500/35 bg-amber-500/5"
+                    : "border-border bg-background/60"
+                }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-7 w-7 items-center justify-center rounded bg-primary/15 text-primary text-xs font-bold">
-                    G{gel.index}
+                <div className="flex items-start gap-2.5">
+                  <div
+                    className={`flex h-7 min-w-8 items-center justify-center rounded px-1.5 text-xs font-bold ${
+                      item.isPreRace
+                        ? "bg-amber-500/20 text-amber-300"
+                        : "bg-primary/15 text-primary"
+                    }`}
+                  >
+                    {item.code}
                   </div>
                   <div>
-                    <div className="font-semibold text-foreground text-xs">Kilómetro {gel.km}</div>
-                    <div className="text-[10px] text-muted-foreground flex items-center gap-1">
-                      <Droplet className="size-3 text-sky-400" /> Tomar con vaso de agua
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground">
+                      <span>{item.kmLabel}</span>
+                      <span className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        <Clock className="size-2.5 text-primary" />
+                        {item.isPreRace ? "min -15" : `min ${item.minute}`}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                      <Droplet className="size-3 shrink-0 text-sky-400" />
+                      <span>{item.recommendation}</span>
                     </div>
                   </div>
                 </div>
-                <div className="text-right text-xs font-bold text-primary">~ {gel.timeStr}</div>
+                <div className="text-right">
+                  <div className="text-xs font-bold text-primary">
+                    {item.isPreRace ? item.timeStr : `~ ${item.timeStr}`}
+                  </div>
+                  <div className="text-[10px] font-medium text-muted-foreground">
+                    {item.isPreRace
+                      ? `+${item.carbsG} g HC previos`
+                      : `+${item.carbsG} g · ${item.cumulativeCarbsG} g HC acumulados`}
+                  </div>
+                </div>
               </div>
             ))}
           </div>

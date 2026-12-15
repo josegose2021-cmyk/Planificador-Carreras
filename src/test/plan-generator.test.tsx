@@ -356,7 +356,7 @@ describe("Cabecera del Dashboard y edición de Nombre del corredor", () => {
     ).toBeInTheDocument();
   });
 
-  it("permite elegir desde 1 gel en la Estrategia Día D y conserva la selección guardada", () => {
+  it("calcula el número de geles desde la ingesta por hora entre el gramaje (hasta 55 g) y oculta el selector manual", () => {
     const onSaveStrategy = vi.fn();
     render(
       <RaceDayDialog
@@ -364,25 +364,40 @@ describe("Cabecera del Dashboard y edición de Nombre del corredor", () => {
         onOpenChange={vi.fn()}
         defaultTargetTime="01:45:00"
         modality="half-marathon"
-        savedStrategy={{ targetTime: "01:44:00", strategy: "negative", gels: 1 }}
+        savedStrategy={{
+          targetTime: "01:44:00",
+          strategy: "negative",
+          gels: 2,
+          carbsPerGel: 25,
+          carbsPerHourTarget: 60,
+        }}
         onSaveStrategy={onSaveStrategy}
       />,
     );
 
     expect(screen.getByDisplayValue("01:44:00")).toBeInTheDocument();
-    expect(screen.getByText("G1")).toBeInTheDocument();
-    expect(screen.queryByText("G2")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Número de Geles")).not.toBeInTheDocument();
+    // 1h44m at 60 g/h = 104 g HC -> 104 / 25 = 4 geles
+    expect(screen.getByTestId("race-day-nutrition-summary")).toHaveTextContent(
+      "4 geles · 100 g HC",
+    );
+    expect(screen.getByText("G4")).toBeInTheDocument();
 
-    const gelsTrigger = screen.getByLabelText("Número de Geles");
-    fireEvent.click(gelsTrigger);
-    expect(screen.getByRole("option", { name: "1 Gel" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("option", { name: "3 Geles" }));
+    fireEvent.click(screen.getByLabelText("Carbohidratos por gel (g)"));
+    expect(screen.getByRole("option", { name: "55 g por gel" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "55 g por gel" }));
 
+    // 104 / 55 = 1.89 -> 2 geles
     expect(onSaveStrategy).toHaveBeenCalledWith({
       targetTime: "01:44:00",
       strategy: "negative",
-      gels: 3,
+      gels: 2,
+      carbsPerGel: 55,
+      carbsPerHourTarget: 60,
     });
+    expect(screen.getByTestId("race-day-nutrition-summary")).toHaveTextContent(
+      "2 geles · 110 g HC",
+    );
   });
 
   it("no arrastra zapatillas Hoka ni Trabuco previas de localStorage al crear un perfil nuevo", () => {
@@ -420,5 +435,76 @@ describe("Cabecera del Dashboard y edición de Nombre del corredor", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Hoka 2025/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Trabuco/i)).not.toBeInTheDocument();
+  });
+
+  it("calcula el cronograma y carbohidratos totales en Estrategia Día D al configurar gramaje y g/hora", () => {
+    const onSaveStrategy = vi.fn();
+    render(
+      <RaceDayDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        defaultTargetTime="04:00:00"
+        modality="marathon"
+        defaultCarbsPerGel={25}
+        defaultCarbsPerHourTarget={60}
+        onSaveStrategy={onSaveStrategy}
+      />,
+    );
+
+    expect(screen.getByTestId("race-day-nutrition-summary")).toHaveTextContent("240 g HC");
+    expect(screen.getByTestId("race-day-nutrition-timeline")).toHaveTextContent("PRE");
+    expect(screen.getByTestId("race-day-nutrition-timeline")).toHaveTextContent("min -15");
+    expect(screen.getByTestId("race-day-nutrition-timeline")).toHaveTextContent("g HC acumulados");
+    expect(screen.getByTestId("race-day-nutrition-timeline")).toHaveTextContent("avituallamiento");
+
+    fireEvent.click(screen.getByLabelText("Carbohidratos por gel (g)"));
+    fireEvent.click(screen.getByRole("option", { name: "30 g por gel" }));
+
+    expect(onSaveStrategy).toHaveBeenCalledWith({
+      targetTime: "04:00:00",
+      strategy: "constant",
+      gels: 8,
+      carbsPerGel: 30,
+      carbsPerHourTarget: 60,
+    });
+    expect(screen.getByTestId("race-day-nutrition-timeline")).toHaveTextContent(
+      "240 g HC acumulados",
+    );
+  });
+
+  it("muestra geles y carbohidratos en tiradas largas y solo hidratación general en sesiones cortas", () => {
+    if (!("ResizeObserver" in globalThis)) {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+    localStorage.clear();
+    localStorage.setItem(
+      "sub4-profile",
+      JSON.stringify({
+        ...DEFAULT_SUB4_PROFILE,
+        name: "Elena",
+        isExamplePlan: false,
+        carbsPerGel: 25,
+        carbsPerHourTarget: 60,
+      }),
+    );
+
+    const Dashboard = Route.options.component;
+    if (!Dashboard) throw new Error("Missing dashboard component");
+
+    render(<Dashboard />);
+
+    const s1Button = screen.getAllByRole("button", { name: /^S1$/ })[0];
+    if (!s1Button) throw new Error("Missing S1 week button");
+    fireEvent.click(s1Button);
+
+    const shortCardNutrition = screen.getByTestId("session-nutrition-w1-s1");
+    expect(shortCardNutrition).toHaveTextContent(/Hidratación general/i);
+
+    const longCardNutrition = screen.getByTestId("session-nutrition-w1-s4");
+    expect(longCardNutrition).toHaveTextContent(/geles · \d+ g HC/i);
   });
 });

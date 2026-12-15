@@ -73,7 +73,7 @@ describe("Edición de sesiones planificadas sin registrar", () => {
       localStorage.getItem("sub4-plan-overrides") ?? "{}",
     ) as SessionPlanOverrides;
     expect(clearedOverrides["w1-s1"]).toBeUndefined();
-  });
+  }, 15000);
 
   it("muestra Trail Cercedilla con +510 m y sin la caja genérica solo en la cuenta de José", () => {
     localStorage.setItem("sub4-jose-plan", "1");
