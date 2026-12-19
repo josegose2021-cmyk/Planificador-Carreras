@@ -5,15 +5,21 @@ import { RaceDayDialog } from "@/components/race-day-dialog";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import { Route } from "@/routes/index";
 import {
+  addDays,
   computeHrZones,
   computePlanStartDate,
   computeTrainingPaces,
   DEFAULT_SUB4_PROFILE,
   duration,
   generateTrainingPlan,
+  getWeekStrengthTransferRecommendation,
   plan,
+  PRECOMPETITIVE_ACTIVATION_DETAIL,
+  PRECOMPETITIVE_ACTIVATION_TITLE,
   predictMarathonRiegel,
   predictTargetTimeRiegel,
+  sessionBreakdown,
+  STRENGTH_TRANSFER_RECOMMENDATION,
   zone,
   type RunnerProfile,
 } from "@/lib/training";
@@ -136,6 +142,155 @@ describe("Motor generador de planes personalizados", () => {
     expect(profile5.plan).toHaveLength(80);
     expect(profile5.plan.some((s) => /regenerativo/i.test(s.goal))).toBe(true);
     expect(profile5.plan.at(-1)?.date).toBe("2027-05-02");
+  });
+
+  it("añade progresivos post-fuerza solo en semanas de carga y los excluye en descarga y competición", () => {
+    const generated = generateTrainingPlan({
+      name: "Sofía",
+      raceDate: "2027-04-25",
+      experience: "intermediate",
+      targetTime: "03:50:00",
+      thresholdHr: 170,
+      totalWeeks: 21,
+      sessionsPerWeek: 4,
+      trainingDays: [0, 2, 3, 5],
+      customMilestones: [
+        {
+          id: "test-b",
+          name: "10K Test Primavera",
+          date: "2027-02-07", // Semana 10 (normalmente de carga, convertida en competición B)
+          distanceKm: 10,
+          priority: "B",
+        },
+        {
+          id: "rodaje-c",
+          name: "Rodaje Social 12K",
+          date: "2027-01-17", // Semana 7 (prioridad C, sigue siendo carga)
+          distanceKm: 12,
+          priority: "C",
+        },
+      ],
+    });
+
+    // Semana 1 (carga) y Semana 14 (Pico) incluyen la recomendación
+    expect(generated.strengthTransferWeeks[1]).toBe(STRENGTH_TRANSFER_RECOMMENDATION);
+    expect(generated.strengthTransferWeeks[14]).toBe(STRENGTH_TRANSFER_RECOMMENDATION);
+    // Semana 7 (con hito C) sigue siendo semana de carga
+    expect(generated.strengthTransferWeeks[7]).toBe(STRENGTH_TRANSFER_RECOMMENDATION);
+
+    // Semanas de descarga (4, 8, 12, 16) y tapering (18, 19, 20) excluidas
+    for (const deloadWeek of [4, 8, 12, 16, 18, 19, 20]) {
+      expect(generated.strengthTransferWeeks[deloadWeek]).toBeUndefined();
+      expect(
+        getWeekStrengthTransferRecommendation({
+          week: deloadWeek,
+          totalWeeks: generated.totalWeeks,
+          weekLabels: generated.weekLabels,
+          sessions: generated.plan,
+          modality: generated.profile.modality,
+        }).recommended,
+      ).toBe(false);
+    }
+
+    // Semana de competición por hito Prioridad B (semana 10) y semana final (21) excluidas
+    expect(generated.strengthTransferWeeks[10]).toBeUndefined();
+    expect(generated.strengthTransferWeeks[21]).toBeUndefined();
+  });
+
+  it("genera Activación Precompetitiva el día previo a Maratón, Media, Trail e hitos Prioridad B", () => {
+    const modalities = [
+      { modality: "marathon" as const, targetTime: "03:50:00", sessionsPerWeek: 3 as const },
+      { modality: "half-marathon" as const, targetTime: "01:45:00", sessionsPerWeek: 4 as const },
+      { modality: "long-trail" as const, targetTime: "06:00:00", sessionsPerWeek: 5 as const },
+    ];
+
+    for (const cfg of modalities) {
+      const raceDate = "2027-05-02";
+      const preRaceDate = addDays(raceDate, -1);
+      const generated = generateTrainingPlan({
+        name: "Corredor",
+        raceDate,
+        modality: cfg.modality,
+        experience: "intermediate",
+        targetTime: cfg.targetTime,
+        thresholdHr: 170,
+        totalWeeks: 12,
+        sessionsPerWeek: cfg.sessionsPerWeek,
+        trainingDays:
+          cfg.sessionsPerWeek === 3
+            ? [1, 3, 6]
+            : cfg.sessionsPerWeek === 4
+              ? [0, 2, 3, 5]
+              : [0, 1, 2, 4, 5],
+      });
+
+      const preRace = generated.plan.find((s) => s.date === preRaceDate);
+      expect(preRace).toBeDefined();
+      expect(preRace?.type).toBe("Activación");
+      expect(preRace?.goal).toContain(PRECOMPETITIVE_ACTIVATION_TITLE);
+      expect(preRace?.goal).toContain(PRECOMPETITIVE_ACTIVATION_DETAIL);
+
+      const bd = sessionBreakdown(preRace!, {
+        totalWeeks: generated.totalWeeks,
+        weekLabels: generated.weekLabels,
+        thresholdHr: generated.thresholdHr,
+        modality: cfg.modality,
+      });
+      expect(bd.targetZone).toContain("Z1");
+      expect(bd.structure).toContain("20 minutos de trote muy suave (Z1)");
+      expect(bd.structure).toContain("5 progresivos cortos de 60 metros");
+      expect(bd.structure).toContain("movilidad/flexibilidad suave");
+    }
+
+    // Hito Prioridad B en día no habitual de entreno (domingo, siendo viernes día previo de descanso)
+    const withMilestones = generateTrainingPlan({
+      name: "Raúl",
+      raceDate: "2027-04-25",
+      modality: "marathon",
+      experience: "intermediate",
+      targetTime: "03:45:00",
+      thresholdHr: 170,
+      totalWeeks: 21,
+      sessionsPerWeek: 4,
+      trainingDays: [0, 2, 3, 5],
+      customMilestones: [
+        {
+          id: "hm-b",
+          name: "Media de Sevilla",
+          date: "2027-02-28", // Domingo -> día previo sábado 2027-02-27
+          distanceKm: 21.1,
+          priority: "B",
+        },
+        {
+          id: "test-b-sab",
+          name: "15K Test",
+          date: "2027-01-30", // Sábado -> día previo viernes 2027-01-29 (no es trainingDay)
+          distanceKm: 15,
+          priority: "B",
+        },
+        {
+          id: "rodaje-c",
+          name: "Carrera Popular 10K",
+          date: "2027-01-17", // Prioridad C -> NO genera Activación Precompetitiva
+          distanceKm: 10,
+          priority: "C",
+        },
+      ],
+    });
+
+    const preB1 = withMilestones.plan.find((s) => s.date === "2027-02-27");
+    expect(preB1?.type).toBe("Activación");
+    expect(preB1?.goal).toContain(PRECOMPETITIVE_ACTIVATION_TITLE);
+    expect(withMilestones.plan.find((s) => s.date === "2027-02-28")?.specialRace).toBe(true);
+
+    const preB2 = withMilestones.plan.find((s) => s.date === "2027-01-29");
+    expect(preB2?.type).toBe("Activación");
+    expect(preB2?.goal).toContain(PRECOMPETITIVE_ACTIVATION_DETAIL);
+    expect(withMilestones.plan.find((s) => s.date === "2027-01-30")?.specialRace).toBe(true);
+
+    const preC = withMilestones.plan.find((s) => s.date === "2027-01-16");
+    expect(preC).toBeUndefined();
+    expect(withMilestones.plan.find((s) => s.date === "2027-01-17")?.specialRace).toBe(true);
   });
 });
 
@@ -506,5 +661,42 @@ describe("Cabecera del Dashboard y edición de Nombre del corredor", () => {
 
     const longCardNutrition = screen.getByTestId("session-nutrition-w1-s4");
     expect(longCardNutrition).toHaveTextContent(/geles · \d+ g HC/i);
+  });
+
+  it("muestra los progresivos post-fuerza en el panel durante semanas de carga y los oculta en descarga/competición", () => {
+    if (!("ResizeObserver" in globalThis)) {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+    localStorage.clear();
+    localStorage.setItem("sub4-profile", JSON.stringify(DEFAULT_SUB4_PROFILE));
+
+    const Dashboard = Route.options.component;
+    if (!Dashboard) throw new Error("Missing dashboard component");
+
+    render(<Dashboard />);
+
+    // Semana 1 (carga) -> visible
+    const s1Btn = screen.getAllByRole("button", { name: /^S1$/ })[0]!;
+    fireEvent.click(s1Btn);
+    expect(screen.getByTestId("week-strength-transfer-note")).toHaveTextContent(
+      STRENGTH_TRANSFER_RECOMMENDATION,
+    );
+
+    // Semana 4 (descarga) -> oculto
+    const s4Btn = screen.getAllByRole("button", { name: /^S4$/ })[0]!;
+    fireEvent.click(s4Btn);
+    expect(screen.queryByTestId("week-strength-transfer-note")).not.toBeInTheDocument();
+
+    // Semana 21 (competición) -> oculto y activación precompetitiva visible
+    const s21Btn = screen.getAllByRole("button", { name: /^S21$/ })[0]!;
+    fireEvent.click(s21Btn);
+    expect(screen.queryByTestId("week-strength-transfer-note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-plan-preview-w21-s3")).toHaveTextContent(
+      PRECOMPETITIVE_ACTIVATION_TITLE,
+    );
   });
 });

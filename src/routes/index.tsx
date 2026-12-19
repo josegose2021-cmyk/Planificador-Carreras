@@ -13,6 +13,7 @@ import {
   Clock,
   Cloud,
   Download,
+  Dumbbell,
   Flag,
   Footprints,
   Heart,
@@ -123,6 +124,7 @@ import {
   crossCategory,
   isRunningType,
   detectGarminRunType,
+  getWeekStrengthTransferRecommendation,
   normalizeCarbsPerGel,
   normalizeCarbsPerHour,
   runTypeHeadline,
@@ -2433,6 +2435,31 @@ function Index() {
                 </div>
               </div>
             </div>
+            {typeof selected === "number" &&
+              (() => {
+                const transfer = getWeekStrengthTransferRecommendation({
+                  week: selected,
+                  totalWeeks,
+                  weekLabels: activeWeekLabels,
+                  sessions: activePlan,
+                  modality: activeProfile.modality,
+                });
+                if (!transfer.recommended || !transfer.recommendation) return null;
+                return (
+                  <div
+                    className="mb-3 flex items-start gap-2 rounded-md border border-border/80 bg-background/50 px-3 py-2 text-xs"
+                    data-testid="week-strength-transfer-note"
+                  >
+                    <Dumbbell className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                    <div>
+                      <span className="font-semibold text-foreground">{transfer.title}: </span>
+                      <span className="text-muted-foreground">
+                        {transfer.recommendation}. {transfer.detail}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
             {weekCoachState.open && (selected === "all" || weekCoachState.week === selected) && (
               <div className="mb-4" data-testid="weekly-coach-container">
                 <CoachAnalysisCard
@@ -2529,6 +2556,8 @@ function Index() {
             sessions={activePlan}
             startDate={startDate}
             totalWeeks={totalWeeks}
+            weekLabelsMap={activeWeekLabels}
+            modality={activeProfile.modality}
             activityDetails={activityDetails}
             onInspect={(extra) =>
               openActivityDetail({

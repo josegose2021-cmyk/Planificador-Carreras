@@ -25,16 +25,19 @@ import {
   crossTrainingForWeek,
   currentWeek,
   duration,
+  getWeekStrengthTransferRecommendation,
   isDate,
   parseDuration,
   plan,
   sortCrossTraining,
   START,
   weekDays,
+  weekLabels,
   type ActivityDetails,
   type CrossCategory,
   type CrossTraining,
   type Session,
+  type TargetModality,
 } from "@/lib/training";
 
 const labels = { gym: "Gimnasio", bike: "Bici", other: "Otro" };
@@ -70,6 +73,8 @@ export function CrossTrainingSection({
   sessions = plan,
   startDate = START,
   totalWeeks = 21,
+  weekLabelsMap = weekLabels,
+  modality,
   activityDetails = {},
 }: {
   extras: CrossTraining[];
@@ -79,6 +84,8 @@ export function CrossTrainingSection({
   sessions?: Session[];
   startDate?: string;
   totalWeeks?: number;
+  weekLabelsMap?: Record<number, string>;
+  modality?: TargetModality;
   activityDetails?: ActivityDetails;
 }) {
   const [filter, setFilter] = useState<CrossCategory | "all">("all");
@@ -121,6 +128,16 @@ export function CrossTrainingSection({
   const visible = sortCrossTraining(weekExtras, filter === "all" ? undefined : filter);
   const weekSession = sessions.find((session) => session.week === selected);
   const dates = weekSession ? weekDays(weekSession.date) : [];
+  const strengthTransfer =
+    typeof selected === "number"
+      ? getWeekStrengthTransferRecommendation({
+          week: selected,
+          totalWeeks,
+          weekLabels: weekLabelsMap,
+          sessions,
+          modality,
+        })
+      : null;
   const dateLabel = (date: string) =>
     new Date(`${date}T12:00:00`).toLocaleDateString("es", { day: "numeric", month: "short" });
   return (
@@ -232,6 +249,20 @@ export function CrossTrainingSection({
           )}
         </div>
       </div>
+      {strengthTransfer?.recommended && strengthTransfer.recommendation && (
+        <div
+          className="mb-3 flex items-start gap-2 rounded-md border border-border/80 bg-background/50 px-3 py-2 text-xs"
+          data-testid="cross-strength-transfer-note"
+        >
+          <Dumbbell className="mt-0.5 size-3.5 shrink-0 text-primary" />
+          <div className="min-w-0">
+            <span className="font-semibold text-foreground">{strengthTransfer.title}: </span>
+            <span className="text-muted-foreground">
+              {strengthTransfer.recommendation}. {strengthTransfer.detail}
+            </span>
+          </div>
+        </div>
+      )}
       <div className="cross-toolbar">
         <div className="filters" aria-label="Filtrar entrenamiento cruzado">
           {(

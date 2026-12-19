@@ -24,6 +24,7 @@ import {
 import {
   currentWeek,
   duration,
+  getWeekStrengthTransferRecommendation,
   milestones,
   pace,
   sessionBreakdown,
@@ -105,6 +106,13 @@ export function CurrentWeekDialog({
     .sort((a, b) => a.date.localeCompare(b.date));
   const weekDaysList = weekDays(weekReferenceDate(actualWeek, startDate));
   const weekLabel = weekLabelsMap[actualWeek] ?? "Carga progresiva";
+  const strengthTransfer = getWeekStrengthTransferRecommendation({
+    week: actualWeek,
+    totalWeeks,
+    weekLabels: weekLabelsMap,
+    sessions,
+    modality,
+  });
 
   const weekGoal = weekSessions.reduce((acc, s) => acc + s.km, 0);
   const completedWeek = weekSessions.filter((s) => results[s.id]?.completed);
@@ -226,6 +234,21 @@ export function CurrentWeekDialog({
             </div>
           </div>
         </div>
+
+        {strengthTransfer.recommended && strengthTransfer.recommendation && (
+          <div
+            className="mt-3 flex items-start gap-2 rounded-md border border-border/80 bg-background/55 px-3 py-2 text-xs"
+            data-testid="current-week-strength-transfer-note"
+          >
+            <Dumbbell className="mt-0.5 size-3.5 shrink-0 text-primary" />
+            <div>
+              <span className="font-semibold text-foreground">{strengthTransfer.title}: </span>
+              <span className="text-muted-foreground">
+                {strengthTransfer.recommendation}. {strengthTransfer.detail}
+              </span>
+            </div>
+          </div>
+        )}
 
         <section
           className="mt-4 rounded-md border border-border bg-background/50 p-3.5"

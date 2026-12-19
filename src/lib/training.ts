@@ -114,6 +114,21 @@ export const DEFAULT_CARBS_PER_GEL = 25;
 export const CARBS_PER_HOUR_OPTIONS = [30, 45, 60, 75, 90] as const;
 export const DEFAULT_CARBS_PER_HOUR = 60;
 
+export const STRENGTH_TRANSFER_RECOMMENDATION =
+  "6 x 80m progresivos suaves al terminar la sesión de fuerza/gimnasio";
+export const PRECOMPETITIVE_ACTIVATION_TITLE = "Activación Precompetitiva";
+export const PRECOMPETITIVE_ACTIVATION_DETAIL =
+  "20 minutos de trote muy suave (Z1) + 5 progresivos cortos de 60 metros + movilidad/flexibilidad suave";
+export const PRECOMPETITIVE_ACTIVATION_GOAL = `${PRECOMPETITIVE_ACTIVATION_TITLE}: ${PRECOMPETITIVE_ACTIVATION_DETAIL}`;
+
+export interface WeekStrengthTransferInfo {
+  recommended: boolean;
+  reason: "carga" | "descarga" | "competicion";
+  title: string;
+  recommendation: string | null;
+  detail: string;
+}
+
 export function normalizeCarbsPerGel(value?: number): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     return DEFAULT_CARBS_PER_GEL;
@@ -176,6 +191,7 @@ export interface GeneratedTrainingPlan {
   profile: RunnerProfile;
   plan: Session[];
   weekLabels: Record<number, string>;
+  strengthTransferWeeks: Record<number, string>;
   milestones: MilestoneSpec[];
   startDate: string;
   raceDate: string;
@@ -271,7 +287,7 @@ const weeks: WeekInput[] = [
     [
       "Suaves en grupo",
       "Suaves + 2 km a 5:35",
-      "Trote suave + 3 progresivos",
+      PRECOMPETITIVE_ACTIVATION_GOAL,
       "Objetivo Sub-4h · 5:35–5:40 min/km · 138–152 ppm",
     ],
     8,
@@ -905,6 +921,76 @@ export function applyJosePlanAdaptations(generated: GeneratedTrainingPlan): Gene
   };
 }
 
+export function getWeekStrengthTransferRecommendation(params: {
+  week: number;
+  totalWeeks: number;
+  weekLabels?: Record<number, string>;
+  sessions: Session[];
+  modality?: TargetModality;
+}): WeekStrengthTransferInfo {
+  const label = params.weekLabels?.[params.week] ?? "";
+  if (/descarga|tapering/i.test(label)) {
+    return {
+      recommended: false,
+      reason: "descarga",
+      title: "Transferencia post-fuerza",
+      recommendation: null,
+      detail:
+        "Semana de descarga/tapering: prioriza la recuperación muscular sin progresivos tras la fuerza.",
+    };
+  }
+  const weekSessions = params.sessions.filter((s) => s.week === params.week && !s.extra);
+  const isCompetition =
+    params.week === params.totalWeeks ||
+    /semana\s*(marat[oó]n|carrera)|competici[oó]n/i.test(label) ||
+    weekSessions.some((s) => {
+      if (/Carrera C/i.test(s.goal)) return false;
+      if (s.specialRace) return true;
+      if (s.type === "Maratón" || s.type === "Media" || s.type === "10K") return true;
+      if (s.type === "Trail" && params.modality !== "long-trail") return true;
+      return false;
+    });
+  if (isCompetition) {
+    return {
+      recommended: false,
+      reason: "competicion",
+      title: "Transferencia post-fuerza",
+      recommendation: null,
+      detail:
+        "Semana de competición: reserva las piernas para la prueba sin carga adicional tras la fuerza.",
+    };
+  }
+  return {
+    recommended: true,
+    reason: "carga",
+    title: "Transferencia post-fuerza",
+    recommendation: STRENGTH_TRANSFER_RECOMMENDATION,
+    detail: "Transfiere el trabajo muscular a la técnica de carrera sin añadir fatiga.",
+  };
+}
+
+function buildStrengthTransferWeeks(
+  totalWeeks: number,
+  weekLabelsMap: Record<number, string>,
+  sessions: Session[],
+  modality?: TargetModality,
+): Record<number, string> {
+  const result: Record<number, string> = {};
+  for (let week = 1; week <= totalWeeks; week += 1) {
+    const info = getWeekStrengthTransferRecommendation({
+      week,
+      totalWeeks,
+      weekLabels: weekLabelsMap,
+      sessions,
+      modality,
+    });
+    if (info.recommended && info.recommendation) {
+      result[week] = info.recommendation;
+    }
+  }
+  return result;
+}
+
 export function generateTrainingPlan(
   rawProfile: RunnerProfile,
   options?: { planVariant?: PlanVariant },
@@ -937,8 +1023,30 @@ export function generateTrainingPlan(
   const hrZones = computeHrZones(thresholdHr);
   const targetShort = formatShortDuration(targetSeconds);
 
-  const finalize = (result: GeneratedTrainingPlan): GeneratedTrainingPlan =>
-    options?.planVariant === "jose-2027" ? applyJosePlanAdaptations(result) : result;
+  const finalize = (
+    result: Omit<GeneratedTrainingPlan, "strengthTransferWeeks">,
+  ): GeneratedTrainingPlan => {
+    const baseResult: GeneratedTrainingPlan = {
+      ...result,
+      strengthTransferWeeks: buildStrengthTransferWeeks(
+        result.totalWeeks,
+        result.weekLabels,
+        result.plan,
+        result.profile.modality,
+      ),
+    };
+    if (options?.planVariant !== "jose-2027") return baseResult;
+    const adapted = applyJosePlanAdaptations(baseResult);
+    return {
+      ...adapted,
+      strengthTransferWeeks: buildStrengthTransferWeeks(
+        adapted.totalWeeks,
+        adapted.weekLabels,
+        adapted.plan,
+        adapted.profile.modality,
+      ),
+    };
+  };
 
   if (isDefaultExampleProfile(profile)) {
     return finalize({
@@ -1053,15 +1161,9 @@ export function generateTrainingPlan(
         gels: 0,
       });
       drafts.push({
-        km: s2Km,
-        goal: g2,
-        type: isLastWeek
-          ? modality === "half-marathon"
-            ? "Media"
-            : modality === "long-trail"
-              ? "Trail"
-              : "Maratón"
-          : "Carrera Suave",
+        km: isLastWeek ? 3 : s2Km,
+        goal: isLastWeek ? PRECOMPETITIVE_ACTIVATION_GOAL : g2,
+        type: isLastWeek ? "Activación" : "Carrera Suave",
         gels: 0,
       });
       drafts.push({
@@ -1082,13 +1184,9 @@ export function generateTrainingPlan(
       drafts.push({ km: s0Km, goal: g0, type: "Carrera Grupo", gels: 0 });
       drafts.push({ km: s1Km, goal: g1, type: "Carrera Grupo", gels: 0 });
       drafts.push({
-        km: s2Km,
-        goal: g2,
-        type: isLastWeek
-          ? modality === "half-marathon"
-            ? "Media"
-            : "Activación"
-          : "Carrera Suave",
+        km: isLastWeek ? 3 : s2Km,
+        goal: isLastWeek ? PRECOMPETITIVE_ACTIVATION_GOAL : g2,
+        type: isLastWeek ? "Activación" : "Carrera Suave",
         gels: 0,
       });
       drafts.push({
@@ -1118,13 +1216,9 @@ export function generateTrainingPlan(
       drafts.push({ km: regenKm, goal: regenGoal, type: "Carrera Suave", gels: 0 });
       drafts.push({ km: s1Km, goal: g1, type: "Carrera Grupo", gels: 0 });
       drafts.push({
-        km: s2Km,
-        goal: g2,
-        type: isLastWeek
-          ? modality === "half-marathon"
-            ? "Media"
-            : "Activación"
-          : "Carrera Suave",
+        km: isLastWeek ? 3 : s2Km,
+        goal: isLastWeek ? PRECOMPETITIVE_ACTIVATION_GOAL : g2,
+        type: isLastWeek ? "Activación" : "Carrera Suave",
         gels: 0,
       });
       drafts.push({
@@ -1164,6 +1258,30 @@ export function generateTrainingPlan(
     });
   });
 
+  // Ensure the day before Target Race always has Activación Precompetitiva (e.g. if race is on Monday or early week)
+  const targetPreRaceDate = addDays(raceDate, -1);
+  if (targetPreRaceDate >= startDate) {
+    const existingPreRace = generatedSessions.find((s) => s.date === targetPreRaceDate);
+    if (existingPreRace) {
+      if (existingPreRace.date !== raceDate && !existingPreRace.specialRace) {
+        existingPreRace.type = "Activación";
+        existingPreRace.km = 3;
+        existingPreRace.gels = 0;
+        existingPreRace.goal = PRECOMPETITIVE_ACTIVATION_GOAL;
+      }
+    } else {
+      generatedSessions.push({
+        id: `pre-${raceDate}`,
+        date: targetPreRaceDate,
+        week: currentWeek(targetPreRaceDate, startDate, totalWeeks),
+        type: "Activación",
+        km: 3,
+        goal: PRECOMPETITIVE_ACTIVATION_GOAL,
+        gels: 0,
+      });
+    }
+  }
+
   // Apply Custom Milestones Adaptations
   const generatedMilestones: MilestoneSpec[] = [];
   const addUniqueMilestone = (date: string, name: string) => {
@@ -1173,6 +1291,8 @@ export function generateTrainingPlan(
   };
 
   if (Array.isArray(profile.customMilestones) && profile.customMilestones.length > 0) {
+    const priorityBActivationDates: string[] = [];
+
     for (const cm of profile.customMilestones) {
       if (!isDate(cm.date)) continue;
       // Find session on or closest to milestone date
@@ -1180,8 +1300,18 @@ export function generateTrainingPlan(
       if (!targetSession) {
         // Find closest session in same week
         const cmWeek = currentWeek(cm.date, startDate, totalWeeks);
-        const weekSess = generatedSessions.filter((s) => s.week === cmWeek);
+        const weekSess = generatedSessions.filter((s) => s.week === cmWeek && !s.specialRace);
         targetSession = weekSess[weekSess.length - 1] ?? generatedSessions[0];
+        if (
+          targetSession &&
+          cm.date >= startDate &&
+          cm.date <= raceDate &&
+          cm.date !== raceDate &&
+          !generatedSessions.some((s) => s.date === cm.date)
+        ) {
+          targetSession.date = cm.date;
+          targetSession.week = cmWeek;
+        }
       }
 
       if (targetSession) {
@@ -1206,7 +1336,7 @@ export function generateTrainingPlan(
           if (idx > 0) {
             for (let k = Math.max(0, idx - 3); k < idx; k += 1) {
               const prev = generatedSessions[k];
-              if (prev && !prev.specialRace) {
+              if (prev && !prev.specialRace && prev.date !== targetPreRaceDate) {
                 prev.km = Math.max(3, Math.round(prev.km * 0.75 * 10) / 10);
                 prev.goal = `${prev.goal} (Mini-descarga previa a ${cm.name})`;
               }
@@ -1215,16 +1345,42 @@ export function generateTrainingPlan(
           // Make session right after a light recovery run
           if (idx >= 0 && idx < generatedSessions.length - 1) {
             const nextS = generatedSessions[idx + 1];
-            if (nextS && !nextS.specialRace) {
+            if (nextS && !nextS.specialRace && nextS.date !== raceDate) {
               nextS.type = "Carrera Suave";
               nextS.km = Math.min(nextS.km, 8);
               nextS.goal = `Rodaje suave de recuperación post-hito (${cm.name}) · Z1–Z2`;
             }
           }
+          priorityBActivationDates.push(addDays(cm.date, -1));
         }
       }
       addUniqueMilestone(cm.date, `${cm.name} (${cm.distanceKm}K)`);
     }
+
+    for (const preDate of priorityBActivationDates) {
+      if (preDate < startDate || preDate === raceDate) continue;
+      const existingPre = generatedSessions.find((s) => s.date === preDate);
+      if (existingPre) {
+        if (!existingPre.specialRace && existingPre.date !== raceDate) {
+          existingPre.type = "Activación";
+          existingPre.km = 3;
+          existingPre.gels = 0;
+          existingPre.goal = PRECOMPETITIVE_ACTIVATION_GOAL;
+        }
+      } else {
+        generatedSessions.push({
+          id: `pre-${preDate}`,
+          date: preDate,
+          week: currentWeek(preDate, startDate, totalWeeks),
+          type: "Activación",
+          km: 3,
+          goal: PRECOMPETITIVE_ACTIVATION_GOAL,
+          gels: 0,
+        });
+      }
+    }
+
+    generatedSessions.sort((a, b) => a.date.localeCompare(b.date));
   }
 
   const baseEndWeek = Math.max(2, Math.round(totalWeeks * 0.3));
@@ -2272,6 +2428,11 @@ export function sessionBreakdown(
       paces.z2HighSec - 10,
     );
     structure = `${g}: primera parte cómoda sin pasar de Zona 2 y cambio progresivo al ritmo objetivo de maratón en el tramo final para acostumbrar las piernas a correr rápido con fatiga.`;
+  } else if (/activaci[oó]n precompetitiva/i.test(gLower)) {
+    targetZone = `Z1 · < ${bounds.z2Min} ppm`;
+    targetPace = `${paces.z1Range} min/km + 5x60m`;
+    durationEst = { minMins: 25, maxMins: 30, label: "25–30 min" };
+    structure = `${PRECOMPETITIVE_ACTIVATION_TITLE}: ${PRECOMPETITIVE_ACTIVATION_DETAIL} (sesión de activación ligera para llegar con piernas frescas).`;
   } else if (/rectas|progresivos/i.test(gLower) || session.type === "Activación") {
     targetZone = `Z1–Z2 · < ${bounds.z2Min + 8} ppm`;
     targetPace = "Trote cómodo + progresivos";

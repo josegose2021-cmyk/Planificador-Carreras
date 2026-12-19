@@ -3,6 +3,7 @@ import {
   computePreparationWrappedSummary,
   computeTrainingPaces,
   duration,
+  getWeekStrengthTransferRecommendation,
   pace,
   parseDuration,
   sessionBreakdown,
@@ -189,10 +190,20 @@ export function buildWeeklyCoachPrompt(input: WeeklyCoachPromptInput): string {
     `- Kilómetros carrera: ${actualKm} km reales / ${plannedKm} km planificados`,
     `- Tiempo total: ${duration(totalRunSec)} corriendo + ${duration(totalCrossSec)} entrenamiento cruzado (${duration(totalRunSec + totalCrossSec)} total)`,
     `- Umbral LTHR del corredor: ${input.thresholdHr} ppm`,
-    "- Sesiones de carrera de la semana:",
+    `- Sesiones de carrera de la semana:`,
     ...runLines,
-    "- Entrenamientos cruzados de la semana:",
+    `- Entrenamientos cruzados de la semana:`,
     ...crossLines,
+    ...(getWeekStrengthTransferRecommendation({
+      week: input.week,
+      totalWeeks: input.totalWeeks,
+      weekLabels: input.phaseLabel ? { [input.week]: input.phaseLabel } : undefined,
+      sessions: input.sessions,
+    }).recommended
+      ? [
+          `- Pauta técnica post-fuerza en semana de carga: 6 x 80m progresivos suaves al terminar la sesión de fuerza/gimnasio.`,
+        ]
+      : []),
     nextWeek
       ? `- Carga planificada SEMANA ${nextWeek}: ${nextWeekSessions.length} sesiones de carrera · ${nextWeekKm} km totales (${nextWeekHighlights || "Descanso"})`
       : "- Semana final del plan (semana de meta).",
