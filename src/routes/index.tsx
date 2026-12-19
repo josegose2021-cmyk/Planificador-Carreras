@@ -23,6 +23,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings2,
+  Sparkles,
   Target,
   Timer,
   TrendingUp,
@@ -55,6 +56,12 @@ import { PlannedSessionDialog } from "@/components/planned-session-dialog";
 import { PreparationWrappedDialog } from "@/components/preparation-wrapped-dialog";
 import { RaceDayDialog } from "@/components/race-day-dialog";
 import { WeeklyShareDialog } from "@/components/weekly-share-dialog";
+import { CoachAnalysisCard } from "@/components/coach-analysis-card";
+import {
+  buildGlobalPlanCoachPrompt,
+  buildWeeklyCoachPrompt,
+  requestGeminiCoachAnalysis,
+} from "@/lib/gemini-coach";
 import { isLegacyDefaultShoes, resolveShoeForSession, type Shoe } from "@/lib/shoes";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import {
@@ -283,6 +290,21 @@ function Index() {
   const [raceDayStrategy, setRaceDayStrategy] = useState<RaceDayStrategy | null>(null);
   const [raceDayOpen, setRaceDayOpen] = useState(false);
   const [cachedJosePlan, setCachedJosePlan] = useState(false);
+  const [weekCoachState, setWeekCoachState] = useState({
+    open: false,
+    week: 1,
+    loading: false,
+    text: "",
+    error: "",
+  });
+  const [globalCoachState, setGlobalCoachState] = useState({
+    open: false,
+    loading: false,
+    text: "",
+    error: "",
+  });
+  const weekCoachAbortRef = useRef<AbortController | null>(null);
+  const globalCoachAbortRef = useRef<AbortController | null>(null);
 
   const resetLocalTrainingState = useCallback(() => {
     setProfile(null);
@@ -1577,6 +1599,99 @@ function Index() {
       setNotice("No se pudo guardar la configuración.");
     }
   }
+  async function handleAnalyzeWeekWithAi(targetWeek: number) {
+    weekCoachAbortRef.current?.abort();
+    const controller = new AbortController();
+    weekCoachAbortRef.current = controller;
+    setWeekCoachState({
+      open: true,
+      week: targetWeek,
+      loading: true,
+      text: "",
+      error: "",
+    });
+    try {
+      const prompt = buildWeeklyCoachPrompt({
+        week: targetWeek,
+        totalWeeks,
+        phaseLabel: activeWeekLabels[targetWeek] ?? "Base",
+        startDate,
+        sessions,
+        results,
+        crossTraining,
+        activityDetails,
+        thresholdHr,
+      });
+      const reply = await requestGeminiCoachAnalysis({
+        prompt,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setWeekCoachState({
+          open: true,
+          week: targetWeek,
+          loading: false,
+          text: reply,
+          error: "",
+        });
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setWeekCoachState({
+        open: true,
+        week: targetWeek,
+        loading: false,
+        text: "",
+        error: err instanceof Error ? err.message : "No se pudo analizar la semana.",
+      });
+    }
+  }
+  async function handleAnalyzeGlobalPlanWithAi() {
+    globalCoachAbortRef.current?.abort();
+    const controller = new AbortController();
+    globalCoachAbortRef.current = controller;
+    setGlobalCoachState({
+      open: true,
+      loading: true,
+      text: "",
+      error: "",
+    });
+    try {
+      const prompt = buildGlobalPlanCoachPrompt({
+        profile: activeProfile,
+        raceTitle: raceDisplayTitle,
+        today,
+        startDate,
+        totalWeeks,
+        sessions,
+        results,
+        crossTraining,
+        activityDetails,
+        milestones: activeMilestones,
+        planOverrides,
+      });
+      const reply = await requestGeminiCoachAnalysis({
+        prompt,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setGlobalCoachState({
+          open: true,
+          loading: false,
+          text: reply,
+          error: "",
+        });
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setGlobalCoachState({
+        open: true,
+        loading: false,
+        text: "",
+        error: err instanceof Error ? err.message : "No se pudo analizar el progreso global.",
+      });
+    }
+  }
   function handleOnboardingComplete(payload: {
     profile: RunnerProfile;
     athleteId: string;
@@ -2001,6 +2116,21 @@ function Index() {
               <Button
                 type="button"
                 variant="secondary"
+                data-testid="global-coach-btn"
+                onClick={() => void handleAnalyzeGlobalPlanWithAi()}
+                disabled={globalCoachState.loading}
+                className="h-9 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 text-xs font-semibold text-primary hover:bg-primary/25"
+              >
+                {globalCoachState.loading ? (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="size-3.5" />
+                )}
+                Analizar con IA ✨
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
                 onClick={() => setWrappedOpen(true)}
                 className="h-9 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 text-xs font-semibold text-primary hover:bg-primary/25"
               >
@@ -2128,6 +2258,27 @@ function Index() {
               </div>
             </button>
           </div>
+          {globalCoachState.open && (
+            <div className="mt-4" data-testid="global-coach-container">
+              <CoachAnalysisCard
+                title="Coach IA · Valoración global del plan"
+                subtitle={`${raceDisplayTitle} · Hasta ${today}`}
+                loading={globalCoachState.loading}
+                text={globalCoachState.text}
+                error={globalCoachState.error}
+                onRetry={() => void handleAnalyzeGlobalPlanWithAi()}
+                onClose={() => {
+                  globalCoachAbortRef.current?.abort();
+                  setGlobalCoachState({
+                    open: false,
+                    loading: false,
+                    text: "",
+                    error: "",
+                  });
+                }}
+              />
+            </div>
+          )}
           <div id="analysis">
             <TrainingCharts
               results={results}
@@ -2240,6 +2391,26 @@ function Index() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
+                  variant="secondary"
+                  size="sm"
+                  data-testid="weekly-coach-btn"
+                  onClick={() =>
+                    void handleAnalyzeWeekWithAi(
+                      typeof selected === "number" ? selected : actualWeek,
+                    )
+                  }
+                  disabled={weekCoachState.loading}
+                  className="h-7 shrink-0 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 px-2.5 text-[11px] font-semibold text-primary hover:bg-primary/25"
+                >
+                  {weekCoachState.loading ? (
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="size-3.5" />
+                  )}
+                  Analizar con IA ✨
+                </Button>
+                <Button
+                  type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => setWeeklyShareOpen(true)}
@@ -2262,6 +2433,22 @@ function Index() {
                 </div>
               </div>
             </div>
+            {weekCoachState.open && (selected === "all" || weekCoachState.week === selected) && (
+              <div className="mb-4" data-testid="weekly-coach-container">
+                <CoachAnalysisCard
+                  title={`Coach IA · Cierre Semana ${weekCoachState.week}`}
+                  subtitle={activeWeekLabels[weekCoachState.week] ?? "Balance semanal"}
+                  loading={weekCoachState.loading}
+                  text={weekCoachState.text}
+                  error={weekCoachState.error}
+                  onRetry={() => void handleAnalyzeWeekWithAi(weekCoachState.week)}
+                  onClose={() => {
+                    weekCoachAbortRef.current?.abort();
+                    setWeekCoachState((prev) => ({ ...prev, open: false, loading: false }));
+                  }}
+                />
+              </div>
+            )}
             <div className="sessions-grid">
               {visible.map((s) => {
                 const r = results[s.id];
@@ -2270,6 +2457,18 @@ function Index() {
                 const canInspect = Boolean(r?.completed);
                 const isPlanEdited =
                   !s.extra && Boolean(planOverrides[s.id] || typeOverrides[s.id]);
+                const bd = sessionBreakdown(s, {
+                  totalWeeks,
+                  weekLabels: activeWeekLabels,
+                  thresholdHr,
+                  targetSeconds,
+                  milestones: activeMilestones,
+                  modality: activeProfile.modality,
+                  elevationGain: activeProfile.elevationGain,
+                  carbsPerGel: effectiveCarbsPerGel,
+                  carbsPerHourTarget: effectiveCarbsPerHour,
+                  respectSessionGels: Boolean(planOverrides[s.id]),
+                });
                 return (
                   <SessionCard
                     key={s.id}
@@ -2299,7 +2498,11 @@ function Index() {
                               subtitle: `Semana ${s.week}`,
                               date: s.date,
                               isRun: true,
+                              sessionType: s.type,
+                              plannedGoal: s.goal,
                               ...(s.extra ? {} : { plannedKm: s.km }),
+                              plannedPace: bd.targetPace,
+                              plannedZone: bd.targetZone,
                               fallbackKm: r.km,
                               fallbackSeconds: r.seconds,
                               fallbackHr: r.hr,
@@ -2745,6 +2948,7 @@ function Index() {
         loading={detailLoading}
         error={detailError}
         hasApiKey={Boolean(key.trim())}
+        thresholdHr={thresholdHr}
         shoes={shoes}
         assignedShoeId={detailTarget ? shoeAssignments[detailTarget.key] : undefined}
         resolvedShoe={(() => {

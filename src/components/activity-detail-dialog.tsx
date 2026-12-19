@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   Activity as ActivityIcon,
   Clock,
@@ -7,6 +8,7 @@ import {
   LoaderCircle,
   Mountain,
   RefreshCw,
+  Sparkles,
   Timer,
   TrendingUp,
   Watch,
@@ -21,7 +23,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ActivityRouteMap } from "@/components/activity-route-map";
-import { duration, zone, type ActivityDetail, type ActivitySplit } from "@/lib/training";
+import { CoachAnalysisCard } from "@/components/coach-analysis-card";
+import { buildSessionCoachPrompt, requestGeminiCoachAnalysis } from "@/lib/gemini-coach";
+import { duration, THRESHOLD, zone, type ActivityDetail, type ActivitySplit } from "@/lib/training";
 
 export interface DetailTarget {
   key: string;
@@ -29,7 +33,11 @@ export interface DetailTarget {
   subtitle: string;
   date: string;
   isRun: boolean;
+  sessionType?: string;
+  plannedGoal?: string;
   plannedKm?: number;
+  plannedPace?: string;
+  plannedZone?: string;
   fallbackKm: number;
   fallbackSeconds: number;
   fallbackHr: number;
@@ -64,11 +72,11 @@ export function ActivityDetailDialog({
   loading,
   error,
   hasApiKey,
+  thresholdHr = THRESHOLD,
   onRefresh,
   onClose,
   shoes,
   assignedShoeId,
-  resolvedShoe,
   onAssignShoe,
 }: {
   target: DetailTarget | null;
@@ -76,6 +84,7 @@ export function ActivityDetailDialog({
   loading: boolean;
   error: string;
   hasApiKey: boolean;
+  thresholdHr?: number;
   onRefresh: () => void;
   onClose: () => void;
   shoes?: Array<{ id: string; name: string }>;
@@ -83,6 +92,19 @@ export function ActivityDetailDialog({
   resolvedShoe?: { id: string; name: string };
   onAssignShoe?: (sessionId: string, shoeId: string) => void;
 }) {
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [coachText, setCoachText] = useState("");
+  const [coachError, setCoachError] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setCoachLoading(false);
+    setCoachText("");
+    setCoachError("");
+  }, [target?.key]);
+
   if (!target) return null;
 
   const km = detail?.distanceKm || target.fallbackKm;
@@ -115,6 +137,54 @@ export function ActivityDetailDialog({
       ? `${Math.floor(movingSec / km / 60)}:${String(Math.round(movingSec / km) % 60).padStart(2, "0")}`
       : "—";
 
+  async function runSessionCoachAnalysis() {
+    if (!target) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setCoachError("");
+    setCoachLoading(true);
+    try {
+      const prompt = buildSessionCoachPrompt({
+        sessionType: target.sessionType || (target.isRun ? "Carrera" : "Entrenamiento cruzado"),
+        sessionTitle: detail?.name || target.title,
+        date: target.date,
+        isRun: target.isRun,
+        plannedGoal: target.plannedGoal,
+        plannedKm: target.plannedKm,
+        plannedPace: target.plannedPace,
+        plannedZone: target.plannedZone,
+        actualKm: km,
+        actualSeconds: movingSec,
+        avgHr,
+        maxHr,
+        cadence: avgCadence,
+        elevationGain: detail?.elevationGain,
+        elevationLoss: detail?.elevationLoss,
+        zones,
+        thresholdHr,
+        notes: detail?.description,
+        detail,
+      });
+      const reply = await requestGeminiCoachAnalysis({
+        prompt,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setCoachText(reply);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setCoachError(
+        err instanceof Error ? err.message : "No se pudo generar el análisis de esta sesión.",
+      );
+    } finally {
+      if (abortRef.current === controller) {
+        setCoachLoading(false);
+      }
+    }
+  }
+
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto border-border bg-card p-6 text-foreground">
@@ -131,22 +201,39 @@ export function ActivityDetailDialog({
                 </span>
               )}
             </div>
-            {hasApiKey && target.source === "Garmin" && (
+            <div className="flex flex-wrap items-center gap-1.5">
               <Button
-                variant="outline"
+                type="button"
+                variant="secondary"
                 size="sm"
-                onClick={onRefresh}
-                disabled={loading}
-                className="h-7 gap-1.5 text-[11px]"
+                onClick={() => void runSessionCoachAnalysis()}
+                disabled={coachLoading}
+                className="h-7 gap-1.5 border border-primary/40 bg-primary/15 text-[11px] font-semibold text-primary hover:bg-primary/25"
               >
-                {loading ? (
+                {coachLoading ? (
                   <LoaderCircle className="size-3.5 animate-spin" />
                 ) : (
-                  <RefreshCw className="size-3.5" />
+                  <Sparkles className="size-3.5" />
                 )}
-                {loading ? "Cargando…" : "Actualizar"}
+                Analizar con IA ✨
               </Button>
-            )}
+              {hasApiKey && target.source === "Garmin" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onRefresh}
+                  disabled={loading}
+                  className="h-7 gap-1.5 text-[11px]"
+                >
+                  {loading ? (
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="size-3.5" />
+                  )}
+                  {loading ? "Cargando…" : "Actualizar"}
+                </Button>
+              )}
+            </div>
           </div>
           <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
             {detail?.name || target.title}
@@ -277,6 +364,23 @@ export function ActivityDetailDialog({
               {!detail?.intensity && !calories ? <span>Intervals.icu</span> : null}
             </div>
           </div>
+        </div>
+
+        <div className="mt-4">
+          <CoachAnalysisCard
+            title="Coach IA · Análisis de la sesión"
+            subtitle={detail?.name || target.title}
+            loading={coachLoading}
+            text={coachText}
+            error={coachError}
+            onRetry={() => void runSessionCoachAnalysis()}
+            onClose={() => {
+              abortRef.current?.abort();
+              setCoachLoading(false);
+              setCoachText("");
+              setCoachError("");
+            }}
+          />
         </div>
 
         {target.isRun && shoes && shoes.length > 0 && onAssignShoe && (
