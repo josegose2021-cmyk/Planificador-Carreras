@@ -19,6 +19,7 @@ import {
   DEFAULT_SUB4_PROFILE,
   GARMIN_RUN_TYPES as TRAINING_GARMIN_RUN_TYPES,
   isDate,
+  sanitizeSessionNotes,
   SESSION_TYPES as TRAINING_SESSION_TYPES,
   type ActivityAssignments,
   type ActivityDetail,
@@ -99,7 +100,8 @@ function sanitizeZones(zones: number[]): number[] {
   return zones.slice(0, 5).map((z) => clamp(Math.round(z), 0, 200000));
 }
 
-function sanitizeSessionResult(uid: string, sessionId: string, result: Result) {
+export function toSessionResultFields(uid: string, sessionId: string, result: Result) {
+  const cleanNotes = sanitizeSessionNotes(result.notes);
   return {
     ownerId: uid,
     sessionId: sessionId.slice(0, 128),
@@ -110,6 +112,27 @@ function sanitizeSessionResult(uid: string, sessionId: string, result: Result) {
     zones: sanitizeZones(Array.isArray(result.zones) ? result.zones : []),
     completed: Boolean(result.completed),
     source: result.source === "Garmin" ? "Garmin" : "manual",
+    ...(cleanNotes ? { notes: cleanNotes } : {}),
+  };
+}
+
+export function parseSessionResultDoc(data: Record<string, unknown>): Result {
+  const notes = sanitizeSessionNotes(data["notes"]);
+  return {
+    km: Number(data["km"] ?? 0),
+    seconds: Number(data["seconds"] ?? 0),
+    hr: Number(data["hr"] ?? 0),
+    cadence: Number(data["cadence"] ?? 0),
+    zones: Array.isArray(data["zones"]) ? data["zones"].map(Number) : [],
+    completed: Boolean(data["completed"]),
+    source: data["source"] === "Garmin" ? "Garmin" : "manual",
+    ...(notes ? { notes } : {}),
+  };
+}
+
+function sanitizeSessionResult(uid: string, sessionId: string, result: Result) {
+  return {
+    ...toSessionResultFields(uid, sessionId, result),
     updatedAt: serverTimestamp(),
   };
 }
@@ -165,9 +188,10 @@ function sanitizeSessionGarminTypeOverride(
   };
 }
 
-function sanitizeCrossTraining(uid: string, extra: CrossTraining) {
+export function toCrossTrainingFields(uid: string, extra: CrossTraining) {
   if (!isDate(extra.date)) return null;
   const category: CrossCategory = CROSS_CATEGORIES.has(extra.category) ? extra.category : "other";
+  const cleanNotes = sanitizeSessionNotes(extra.notes);
   return {
     ownerId: uid,
     entryId: extra.id.slice(0, 128),
@@ -179,6 +203,31 @@ function sanitizeCrossTraining(uid: string, extra: CrossTraining) {
     hr: clamp(Math.round(Number(extra.hr) || 0), 0, 260),
     calories: clamp(Math.round(Number(extra.calories) || 0), 0, 20000),
     source: extra.source === "Garmin" ? "Garmin" : "manual",
+    ...(cleanNotes ? { notes: cleanNotes } : {}),
+  };
+}
+
+export function parseCrossTrainingDoc(id: string, data: Record<string, unknown>): CrossTraining {
+  const notes = sanitizeSessionNotes(data["notes"]);
+  return {
+    id: String(data["entryId"] ?? id),
+    date: String(data["date"] ?? ""),
+    category: (data["category"] as CrossCategory) ?? "other",
+    type: String(data["type"] ?? "Otro"),
+    seconds: Number(data["seconds"] ?? 0),
+    km: Number(data["km"] ?? 0),
+    hr: Number(data["hr"] ?? 0),
+    calories: Number(data["calories"] ?? 0),
+    source: data["source"] === "Garmin" ? "Garmin" : "manual",
+    ...(notes ? { notes } : {}),
+  };
+}
+
+function sanitizeCrossTraining(uid: string, extra: CrossTraining) {
+  const fields = toCrossTrainingFields(uid, extra);
+  if (!fields) return null;
+  return {
+    ...fields,
     updatedAt: serverTimestamp(),
   };
 }
@@ -701,15 +750,7 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
   for (const d of resultsSnap.docs) {
     const data = d.data();
     const id = String(data["sessionId"] ?? d.id);
-    results[id] = {
-      km: Number(data["km"] ?? 0),
-      seconds: Number(data["seconds"] ?? 0),
-      hr: Number(data["hr"] ?? 0),
-      cadence: Number(data["cadence"] ?? 0),
-      zones: Array.isArray(data["zones"]) ? data["zones"].map(Number) : [],
-      completed: Boolean(data["completed"]),
-      source: data["source"] === "Garmin" ? "Garmin" : "manual",
-    };
+    results[id] = parseSessionResultDoc(data);
   }
 
   const moves: Moves = {};
@@ -747,20 +788,9 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     if (GARMIN_RUN_TYPES.has(gt)) garminRunTypes[id] = gt;
   }
 
-  const crossTrainings: CrossTraining[] = crossSnap.docs.map((d) => {
-    const data = d.data();
-    return {
-      id: String(data["entryId"] ?? d.id),
-      date: String(data["date"] ?? ""),
-      category: (data["category"] as CrossCategory) ?? "other",
-      type: String(data["type"] ?? "Otro"),
-      seconds: Number(data["seconds"] ?? 0),
-      km: Number(data["km"] ?? 0),
-      hr: Number(data["hr"] ?? 0),
-      calories: Number(data["calories"] ?? 0),
-      source: data["source"] === "Garmin" ? "Garmin" : "manual",
-    };
-  });
+  const crossTrainings: CrossTraining[] = crossSnap.docs.map((d) =>
+    parseCrossTrainingDoc(d.id, d.data()),
+  );
 
   const extras: Session[] = extrasSnap.docs.map((d) => {
     const data = d.data();
@@ -894,15 +924,7 @@ export function subscribeCloudState(
         for (const d of snap.docs) {
           const data = d.data();
           const id = String(data["sessionId"] ?? d.id);
-          next[id] = {
-            km: Number(data["km"] ?? 0),
-            seconds: Number(data["seconds"] ?? 0),
-            hr: Number(data["hr"] ?? 0),
-            cadence: Number(data["cadence"] ?? 0),
-            zones: Array.isArray(data["zones"]) ? data["zones"].map(Number) : [],
-            completed: Boolean(data["completed"]),
-            source: data["source"] === "Garmin" ? "Garmin" : "manual",
-          };
+          next[id] = parseSessionResultDoc(data);
         }
         callbacks.onResults(next);
       },
@@ -1020,20 +1042,7 @@ export function subscribeCloudState(
     onSnapshot(
       query(collection(db, crossPath), where("ownerId", "==", uid), limit(250)),
       (snap) => {
-        const items: CrossTraining[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: String(data["entryId"] ?? d.id),
-            date: String(data["date"] ?? ""),
-            category: (data["category"] as CrossCategory) ?? "other",
-            type: String(data["type"] ?? "Otro"),
-            seconds: Number(data["seconds"] ?? 0),
-            km: Number(data["km"] ?? 0),
-            hr: Number(data["hr"] ?? 0),
-            calories: Number(data["calories"] ?? 0),
-            source: data["source"] === "Garmin" ? "Garmin" : "manual",
-          };
-        });
+        const items: CrossTraining[] = snap.docs.map((d) => parseCrossTrainingDoc(d.id, d.data()));
         callbacks.onCrossTrainings(items);
       },
       (err) => {

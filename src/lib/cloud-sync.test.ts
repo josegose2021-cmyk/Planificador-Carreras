@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseCrossTrainingDoc,
   parseRaceDayStrategyDoc,
   parseRunnerProfileDoc,
+  parseSessionResultDoc,
+  toCrossTrainingFields,
   toRaceDayStrategyFields,
   toRunnerProfileFields,
+  toSessionResultFields,
 } from "@/lib/cloud-sync";
 import { DEFAULT_SUB4_PROFILE, type RunnerProfile } from "@/lib/training";
 
@@ -126,5 +130,51 @@ describe("cloud runner profile serialization", () => {
       gels: 0,
     });
     expect(clamped.gels).toBe(1);
+  });
+
+  it("serializes, clamps to 500 chars, and parses optional notes on sessionResults and crossTrainings", () => {
+    const longNote = `  ${"x".repeat(520)}  `;
+    const resultFields = toSessionResultFields("u1", "w1-s1", {
+      km: 10,
+      seconds: 3000,
+      hr: 148,
+      cadence: 174,
+      zones: [300, 2000, 700, 0, 0],
+      completed: true,
+      source: "Garmin",
+      notes: longNote,
+    });
+    expect(resultFields.notes?.length).toBe(500);
+    expect(parseSessionResultDoc(resultFields).notes?.length).toBe(500);
+
+    const blankNotesResult = toSessionResultFields("u1", "w1-s2", {
+      km: 8,
+      seconds: 2500,
+      hr: 142,
+      cadence: 172,
+      zones: [],
+      completed: true,
+      source: "manual",
+      notes: "   ",
+    });
+    expect("notes" in blankNotesResult).toBe(false);
+    expect(parseSessionResultDoc(blankNotesResult).notes).toBeUndefined();
+
+    const crossFields = toCrossTrainingFields("u1", {
+      id: "cross-1",
+      date: "2026-12-02",
+      category: "gym",
+      type: "Strength",
+      seconds: 2700,
+      km: 0,
+      hr: 118,
+      calories: 320,
+      source: "manual",
+      notes: "  Buena sesión de fuerza con 6x80m progresivos  ",
+    });
+    expect(crossFields?.notes).toBe("Buena sesión de fuerza con 6x80m progresivos");
+    expect(parseCrossTrainingDoc("cross-1", crossFields!).notes).toBe(
+      "Buena sesión de fuerza con 6x80m progresivos",
+    );
   });
 });

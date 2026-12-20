@@ -135,7 +135,7 @@ service cloud.firestore {
 
     function isValidSessionResult(data) {
       return data.keys().hasAll(['ownerId', 'sessionId', 'km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerId', 'sessionId', 'km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'sessionId', 'km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'notes', 'updatedAt']) &&
         data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
         data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
         data.km is number && data.km >= 0 && data.km <= 300 &&
@@ -145,6 +145,7 @@ service cloud.firestore {
         isValidZones(data.zones) &&
         data.completed is bool &&
         data.source in ['manual', 'Garmin'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
         data.updatedAt is timestamp;
     }
 
@@ -159,7 +160,7 @@ service cloud.firestore {
 
     function isValidCrossTraining(data) {
       return data.keys().hasAll(['ownerId', 'entryId', 'date', 'category', 'type', 'seconds', 'km', 'hr', 'calories', 'source', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerId', 'entryId', 'date', 'category', 'type', 'seconds', 'km', 'hr', 'calories', 'source', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'entryId', 'date', 'category', 'type', 'seconds', 'km', 'hr', 'calories', 'source', 'notes', 'updatedAt']) &&
         data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
         data.entryId is string && data.entryId.size() >= 1 && data.entryId.size() <= 128 &&
         isIsoDate(data.date) &&
@@ -170,6 +171,7 @@ service cloud.firestore {
         data.hr is number && data.hr >= 0 && data.hr <= 260 &&
         data.calories is number && data.calories >= 0 && data.calories <= 20000 &&
         data.source in ['manual', 'Garmin'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
         data.updatedAt is timestamp;
     }
 
@@ -391,7 +393,7 @@ service cloud.firestore {
           incoming().ownerId == existing().ownerId &&
           incoming().sessionId == existing().sessionId &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'notes', 'updatedAt']);
         allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
       }
 
@@ -435,7 +437,7 @@ service cloud.firestore {
           incoming().ownerId == existing().ownerId &&
           incoming().entryId == existing().entryId &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'category', 'type', 'seconds', 'km', 'hr', 'calories', 'source', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'category', 'type', 'seconds', 'km', 'hr', 'calories', 'source', 'notes', 'updatedAt']);
         allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
       }
 

@@ -46,6 +46,12 @@ export interface Session {
   specialRace?: boolean;
   extra?: boolean;
 }
+export const MAX_SESSION_NOTES_LENGTH = 500;
+export function sanitizeSessionNotes(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim().slice(0, MAX_SESSION_NOTES_LENGTH);
+  return trimmed.length > 0 ? trimmed : undefined;
+}
 export interface Result {
   km: number;
   seconds: number;
@@ -54,6 +60,7 @@ export interface Result {
   zones: number[];
   completed: boolean;
   source: "manual" | "Garmin";
+  notes?: string;
 }
 export type Results = Record<string, Result>;
 export type Moves = Record<string, string>;
@@ -1556,6 +1563,7 @@ export interface CrossTraining {
   hr: number;
   calories: number;
   source: "manual" | "Garmin";
+  notes?: string;
 }
 export function crossCategory(type: string | undefined): CrossCategory | null {
   if (!type || ["Run", "VirtualRun", "TrailRun"].includes(type)) return null;
@@ -1570,7 +1578,9 @@ export function mergeCrossTraining(old: CrossTraining[], activities: Activity[])
     const date = activity.start_date_local.slice(0, 10);
     if (!category || !isDate(date)) continue;
     const id = `cross-${activityKey(activity)}`;
-    if (next.get(id)?.source === "manual") continue;
+    const prev = next.get(id);
+    if (prev?.source === "manual") continue;
+    const prevNotes = sanitizeSessionNotes(prev?.notes);
     next.set(id, {
       id,
       date,
@@ -1581,6 +1591,7 @@ export function mergeCrossTraining(old: CrossTraining[], activities: Activity[])
       hr: activity.average_heartrate ?? 0,
       calories: activity.calories ?? 0,
       source: "Garmin",
+      ...(prevNotes ? { notes: prevNotes } : {}),
     });
   }
   return sortCrossTraining([...next.values()]);
@@ -1701,8 +1712,12 @@ export function acceptActivity(
 }
 export function mergeSynced(old: Results, synced: Results): Results {
   const next = { ...old };
-  for (const [id, r] of Object.entries(synced))
-    if (old[id]?.source !== "manual" || !old[id]?.completed) next[id] = r;
+  for (const [id, r] of Object.entries(synced)) {
+    if (old[id]?.source !== "manual" || !old[id]?.completed) {
+      const prevNotes = sanitizeSessionNotes(old[id]?.notes);
+      next[id] = prevNotes && !r.notes ? { ...r, notes: prevNotes } : r;
+    }
+  }
   return next;
 }
 export function isRunningType(type: string | undefined): boolean {

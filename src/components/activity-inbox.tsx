@@ -16,7 +16,9 @@ import { DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/di
 import {
   duration,
   formatStartTime,
+  MAX_SESSION_NOTES_LENGTH,
   replacementCandidates,
+  sanitizeSessionNotes,
   type Activity,
   type Results,
   type Session,
@@ -33,10 +35,11 @@ export function ActivityInboxReview({
   count: number;
   sessions: Session[];
   results: Results;
-  onResolve: (session: Session | null) => void;
+  onResolve: (session: Session | null, notes?: string) => void;
 }) {
   const candidates = replacementCandidates(activity, sessions);
   const [mode, setMode] = useState<"ask" | "replace">("ask");
+  const [notes, setNotes] = useState("");
   const [targetId, setTargetId] = useState(() => {
     const firstPending = candidates.find((s) => !results[s.id]?.completed);
     return firstPending?.id ?? candidates[0]?.id ?? "";
@@ -131,7 +134,7 @@ export function ActivityInboxReview({
               <Button
                 type="button"
                 className="h-auto justify-start gap-3 px-4 py-3 text-left"
-                onClick={() => onResolve(null)}
+                onClick={() => onResolve(null, sanitizeSessionNotes(notes))}
               >
                 <Plus className="size-4 shrink-0" />
                 <div className="flex flex-col items-start gap-0.5">
@@ -229,7 +232,11 @@ export function ActivityInboxReview({
             )}
 
             <div className="dialog-actions">
-              <Button type="button" variant="outline" onClick={() => onResolve(null)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onResolve(null, sanitizeSessionNotes(notes))}
+              >
                 <Plus />
                 Mejor conservar el resto
               </Button>
@@ -237,7 +244,7 @@ export function ActivityInboxReview({
                 type="button"
                 disabled={!target || (overwrites && !confirmed)}
                 onClick={() => {
-                  if (target) onResolve(target);
+                  if (target) onResolve(target, sanitizeSessionNotes(notes));
                 }}
               >
                 <Replace />
@@ -246,6 +253,19 @@ export function ActivityInboxReview({
             </div>
           </div>
         )}
+
+        <label>
+          Observaciones (opcional, para Coach IA)
+          <textarea
+            name="notes"
+            rows={2}
+            maxLength={MAX_SESSION_NOTES_LENGTH}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Ej. Sensaciones, terreno, viento, molestias..."
+            className="min-h-[60px] w-full resize-y rounded-[4px] border border-border bg-secondary px-2.5 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+          />
+        </label>
       </div>
     </>
   );

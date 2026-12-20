@@ -1,5 +1,6 @@
 import {
   isDate,
+  sanitizeSessionNotes,
   type ActivityDetails,
   type ActivityInbox,
   type CrossTraining,
@@ -186,12 +187,36 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
       : [],
   };
 
+  const rawResults = isObject(parsed["results"]) ? (parsed["results"] as Results) : {};
+  const results: Results = {};
+  for (const [id, entry] of Object.entries(rawResults)) {
+    if (!isObject(entry)) continue;
+    const notes = sanitizeSessionNotes(entry["notes"]);
+    results[id] = {
+      ...(entry as unknown as Results[string]),
+      ...(notes ? { notes } : {}),
+    };
+    if (!notes) {
+      delete results[id]!.notes;
+    }
+  }
+
+  const rawCross = Array.isArray(parsed["crossTraining"])
+    ? (parsed["crossTraining"] as CrossTraining[])
+    : [];
+  const crossTraining: CrossTraining[] = rawCross.map((item) => {
+    const notes = sanitizeSessionNotes(item?.notes);
+    if (notes) return { ...item, notes };
+    const { notes: _omit, ...rest } = item as CrossTraining & { notes?: unknown };
+    return rest;
+  });
+
   return {
     version: 1,
     exportedAt: String(parsed["exportedAt"] ?? new Date().toISOString()),
     profile,
     plan: Array.isArray(parsed["plan"]) ? (parsed["plan"] as Session[]) : [],
-    results: isObject(parsed["results"]) ? (parsed["results"] as Results) : {},
+    results,
     moves: isObject(parsed["moves"]) ? (parsed["moves"] as Moves) : {},
     typeOverrides: isObject(parsed["typeOverrides"])
       ? (parsed["typeOverrides"] as TypeOverrides)
@@ -202,9 +227,7 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
     garminRunTypes: isObject(parsed["garminRunTypes"])
       ? (parsed["garminRunTypes"] as GarminRunTypeOverrides)
       : {},
-    crossTraining: Array.isArray(parsed["crossTraining"])
-      ? (parsed["crossTraining"] as CrossTraining[])
-      : [],
+    crossTraining,
     inbox,
     activityDetails: isObject(parsed["activityDetails"])
       ? (parsed["activityDetails"] as ActivityDetails)

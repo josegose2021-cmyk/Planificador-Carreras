@@ -87,4 +87,16 @@ export const dirtyDozenCases = [
     operation: "create",
     payload: { gels: 0, strategy: "constant", targetTime: "04:00:00" },
   },
+  {
+    name: "session_result_unbounded_notes",
+    path: "/users/u1/sessionResults/w1-s1",
+    operation: "update",
+    payload: { notes: "a".repeat(501) },
+  },
+  {
+    name: "cross_training_unbounded_notes",
+    path: "/users/u1/crossTrainings/cross-1",
+    operation: "create",
+    payload: { notes: "a".repeat(501) },
+  },
 ] as const;

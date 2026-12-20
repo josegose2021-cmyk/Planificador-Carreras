@@ -72,6 +72,11 @@
           "type": "string",
           "enum": ["manual", "Garmin"]
         },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional runner observations and subjective notes for AI analysis."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -160,6 +165,11 @@
         "source": {
           "type": "string",
           "enum": ["manual", "Garmin"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional runner observations and subjective notes for AI analysis."
         },
         "updatedAt": {
           "type": "string",

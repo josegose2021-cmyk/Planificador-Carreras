@@ -249,21 +249,35 @@ describe("Coach IA en servidor (@google/genai)", () => {
     expect(sessionPrompt).toContain("Buenas sensaciones");
     expect(sessionPrompt).toContain("Comparativa mitades (deriva)");
 
-    const weeklyPrompt = buildWeeklyCoachPrompt({
+    const weeklyPromptWithObs = buildWeeklyCoachPrompt({
       week: 1,
       totalWeeks: 21,
       phaseLabel: "Adaptación",
       startDate: START,
       sessions: plan,
-      results,
-      crossTraining,
+      results: {
+        ...results,
+        [plan[0]!.id]: {
+          ...results[plan[0]!.id]!,
+          notes: "Piernas cargadas al empezar, mejor ritmo en los últimos 3 km",
+        },
+      },
+      crossTraining: crossTraining.map((c) =>
+        c.id === "cross-gym-1" ? { ...c, notes: "Sentadillas pesadas 4x6, buena estabilidad" } : c,
+      ),
       activityDetails,
       thresholdHr: 172,
     });
-    expect(weeklyPrompt).toContain("MÁXIMO 150 palabras");
-    expect(weeklyPrompt).toContain("Fuerza piernas");
-    expect(weeklyPrompt).toContain("Rodillo suave Z2");
-    expect(weeklyPrompt).toContain("Carga planificada SEMANA 2");
+    expect(weeklyPromptWithObs).toContain("MÁXIMO 150 palabras");
+    expect(weeklyPromptWithObs).toContain("Fuerza piernas");
+    expect(weeklyPromptWithObs).toContain("Rodillo suave Z2");
+    expect(weeklyPromptWithObs).toContain("Carga planificada SEMANA 2");
+    expect(weeklyPromptWithObs).toContain(
+      "Observaciones: Piernas cargadas al empezar, mejor ritmo en los últimos 3 km",
+    );
+    expect(weeklyPromptWithObs).toContain(
+      "Observaciones: Sentadillas pesadas 4x6, buena estabilidad",
+    );
 
     const globalPrompt = buildGlobalPlanCoachPrompt({
       profile: {
@@ -427,5 +441,82 @@ describe("Coach IA en servidor (@google/genai)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Configuración/i }));
     expect(screen.queryByLabelText(/Gemini API Key/i)).not.toBeInTheDocument();
+  }, 15000);
+
+  it("incluye las observaciones subidas en el entrenamiento y detalle al analizar sesión y semana con IA", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        text: "- **1. Cumplimiento:** Sesión completada con buenas sensaciones.",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const w1Long = plan.find((s) => s.week === 1 && s.type === "Tirada Larga")!;
+
+    const { unmount } = render(
+      <ActivityDetailDialog
+        target={{
+          key: w1Long.id,
+          title: `${w1Long.type} · ${w1Long.goal}`,
+          subtitle: "Semana 1",
+          date: w1Long.date,
+          isRun: true,
+          sessionType: w1Long.type,
+          plannedGoal: w1Long.goal,
+          plannedKm: w1Long.km,
+          fallbackKm: 18,
+          fallbackSeconds: 6200,
+          fallbackHr: 145,
+          source: "manual",
+          notes: "Mucho calor en la segunda mitad, gel en el km 10",
+        }}
+        detail={undefined}
+        loading={false}
+        error=""
+        hasApiKey={false}
+        thresholdHr={172}
+        onRefresh={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText("Mucho calor en la segunda mitad, gel en el km 10"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Analizar con IA/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const sessionBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      prompt?: string;
+    };
+    expect(sessionBody.prompt).toContain("Mucho calor en la segunda mitad, gel en el km 10");
+    unmount();
+
+    localStorage.setItem(
+      "sub4-profile",
+      JSON.stringify({ ...DEFAULT_SUB4_PROFILE, name: "Lucía" }),
+    );
+    const Dashboard = IndexRoute.options.component!;
+    render(<Dashboard />);
+
+    const registerButtons = screen.getAllByRole("button", { name: /Registrar sesión/i });
+    fireEvent.click(registerButtons[0]!);
+
+    const notesInput = screen.getByLabelText(/Observaciones \(para Coach IA\)/i);
+    fireEvent.change(notesInput, {
+      target: { value: "Dormí poco pero el pulso respondió muy estable" },
+    });
+    const timeInput = screen.getByPlaceholderText("HH:MM:SS");
+    fireEvent.change(timeInput, { target: { value: "00:44:00" } });
+    fireEvent.click(screen.getByRole("button", { name: /Guardar sesión/i }));
+
+    expect(screen.getByText("Dormí poco pero el pulso respondió muy estable")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("weekly-coach-btn"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const weeklyBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body ?? "{}")) as {
+      prompt?: string;
+    };
+    expect(weeklyBody.prompt).toContain("Dormí poco pero el pulso respondió muy estable");
   }, 15000);
 });

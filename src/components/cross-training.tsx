@@ -27,8 +27,10 @@ import {
   duration,
   getWeekStrengthTransferRecommendation,
   isDate,
+  MAX_SESSION_NOTES_LENGTH,
   parseDuration,
   plan,
+  sanitizeSessionNotes,
   sortCrossTraining,
   START,
   weekDays,
@@ -360,6 +362,14 @@ export function CrossTrainingSection({
                   </div>
                 )}
               </dl>
+              {extra.notes && (
+                <p
+                  className="mt-2 line-clamp-2 border-t border-border/60 pt-2 text-[11px] leading-snug text-muted-foreground"
+                  data-testid={`cross-notes-${extra.id}`}
+                >
+                  {extra.notes}
+                </p>
+              )}
               <Button
                 variant="ghost"
                 className="cross-edit"
@@ -391,7 +401,7 @@ export function CrossTrainingSection({
           }
         }}
       >
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           {(adding || editing) && (
             <ExtraForm
               key={editing?.id ?? "new"}
@@ -446,6 +456,30 @@ function ExtraForm({
         category === "other"
           ? customName.trim() || String(data.get("customName") ?? "").trim()
           : "";
+      const resolvedType =
+        category === "other"
+          ? resolvedCustomName || "Otro"
+          : category === extra?.category
+            ? extra.type
+            : category === "gym"
+              ? "Strength"
+              : category === "bike"
+                ? "Ride"
+                : "Otro";
+      const km = category === "bike" ? Number(data.get("km")) || 0 : 0;
+      const hr = Number(data.get("hr")) || 0;
+      const calories = Number(data.get("calories")) || 0;
+      const notes = sanitizeSessionNotes(data.get("notes"));
+      const metricsChanged =
+        !extra ||
+        extra.source !== "Garmin" ||
+        date !== extra.date ||
+        category !== extra.category ||
+        resolvedType !== extra.type ||
+        seconds !== extra.seconds ||
+        Math.abs(km - extra.km) > 0.001 ||
+        hr !== extra.hr ||
+        calories !== extra.calories;
       const fallbackId =
         typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
           ? crypto.randomUUID()
@@ -454,21 +488,13 @@ function ExtraForm({
         id: extra?.id ?? `manual-cross-${fallbackId}`,
         date,
         category,
-        type:
-          category === "other"
-            ? resolvedCustomName || "Otro"
-            : category === extra?.category
-              ? extra.type
-              : category === "gym"
-                ? "Strength"
-                : category === "bike"
-                  ? "Ride"
-                  : "Otro",
+        type: resolvedType,
         seconds,
-        km: category === "bike" ? Number(data.get("km")) || 0 : 0,
-        hr: Number(data.get("hr")) || 0,
-        calories: Number(data.get("calories")) || 0,
-        source: "manual",
+        km,
+        hr,
+        calories,
+        source: metricsChanged ? "manual" : "Garmin",
+        ...(notes ? { notes } : {}),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Revisa los datos.");
@@ -555,6 +581,17 @@ function ExtraForm({
             />
           </label>
         </div>
+        <label>
+          Observaciones (para Coach IA)
+          <textarea
+            name="notes"
+            rows={2}
+            maxLength={MAX_SESSION_NOTES_LENGTH}
+            defaultValue={extra?.notes ?? ""}
+            placeholder="Ej. Sensaciones, peso levantado, molestias, fatiga, zona objetivo..."
+            className="min-h-[68px] w-full resize-y rounded-[4px] border border-border bg-secondary px-2.5 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+          />
+        </label>
         {error && (
           <p role="alert" className="form-error">
             {error}

@@ -25,7 +25,15 @@ import {
 import { ActivityRouteMap } from "@/components/activity-route-map";
 import { CoachAnalysisCard } from "@/components/coach-analysis-card";
 import { buildSessionCoachPrompt, requestGeminiCoachAnalysis } from "@/lib/gemini-coach";
-import { duration, THRESHOLD, zone, type ActivityDetail, type ActivitySplit } from "@/lib/training";
+import {
+  duration,
+  MAX_SESSION_NOTES_LENGTH,
+  sanitizeSessionNotes,
+  THRESHOLD,
+  zone,
+  type ActivityDetail,
+  type ActivitySplit,
+} from "@/lib/training";
 
 export interface DetailTarget {
   key: string;
@@ -45,6 +53,7 @@ export interface DetailTarget {
   fallbackCalories?: number;
   fallbackZones?: number[];
   source: "manual" | "Garmin";
+  notes?: string;
 }
 
 const num = (n: number, digits = 1) => n.toLocaleString("es", { maximumFractionDigits: digits });
@@ -78,6 +87,7 @@ export function ActivityDetailDialog({
   shoes,
   assignedShoeId,
   onAssignShoe,
+  onSaveNotes,
 }: {
   target: DetailTarget | null;
   detail: ActivityDetail | undefined;
@@ -91,10 +101,13 @@ export function ActivityDetailDialog({
   assignedShoeId?: string;
   resolvedShoe?: { id: string; name: string };
   onAssignShoe?: (sessionId: string, shoeId: string) => void;
+  onSaveNotes?: (key: string, notes: string | undefined) => void;
 }) {
   const [coachLoading, setCoachLoading] = useState(false);
   const [coachText, setCoachText] = useState("");
   const [coachError, setCoachError] = useState("");
+  const [notesDraft, setNotesDraft] = useState(target?.notes ?? "");
+  const [notesSavedNotice, setNotesSavedNotice] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -104,6 +117,11 @@ export function ActivityDetailDialog({
     setCoachText("");
     setCoachError("");
   }, [target?.key]);
+
+  useEffect(() => {
+    setNotesDraft(target?.notes ?? "");
+    setNotesSavedNotice(false);
+  }, [target?.key, target?.notes]);
 
   if (!target) return null;
 
@@ -145,6 +163,9 @@ export function ActivityDetailDialog({
     setCoachError("");
     setCoachLoading(true);
     try {
+      const combinedNotes = [sanitizeSessionNotes(notesDraft), detail?.description?.trim()]
+        .filter((v): v is string => Boolean(v))
+        .join(" | ");
       const prompt = buildSessionCoachPrompt({
         sessionType: target.sessionType || (target.isRun ? "Carrera" : "Entrenamiento cruzado"),
         sessionTitle: detail?.name || target.title,
@@ -163,7 +184,7 @@ export function ActivityDetailDialog({
         elevationLoss: detail?.elevationLoss,
         zones,
         thresholdHr,
-        notes: detail?.description,
+        notes: combinedNotes || undefined,
         detail,
       });
       const reply = await requestGeminiCoachAnalysis({
@@ -626,10 +647,57 @@ export function ActivityDetailDialog({
           </section>
         )}
 
+        {(onSaveNotes || target.notes) && (
+          <section className="mt-4 rounded-md border border-border bg-background/40 p-3 text-xs">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-foreground">
+                Observaciones del entrenamiento (para Coach IA)
+              </span>
+              {notesSavedNotice && (
+                <span className="text-[10px] font-medium text-primary">Guardadas</span>
+              )}
+            </div>
+            {onSaveNotes ? (
+              <div className="space-y-2">
+                <textarea
+                  aria-label="Observaciones del entrenamiento"
+                  rows={2}
+                  maxLength={MAX_SESSION_NOTES_LENGTH}
+                  value={notesDraft}
+                  onChange={(e) => {
+                    setNotesDraft(e.target.value);
+                    setNotesSavedNotice(false);
+                  }}
+                  placeholder="Añade sensaciones, molestias, terreno, sueño o nutrición para que el Coach IA las tenga en cuenta..."
+                  className="min-h-[60px] w-full resize-y rounded-[4px] border border-border bg-secondary px-2.5 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                />
+                {sanitizeSessionNotes(notesDraft) !== sanitizeSessionNotes(target.notes) && (
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-7 text-[11px]"
+                      onClick={() => {
+                        onSaveNotes(target.key, sanitizeSessionNotes(notesDraft));
+                        setNotesSavedNotice(true);
+                      }}
+                    >
+                      Guardar observaciones
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="whitespace-pre-wrap text-muted-foreground">{target.notes}</p>
+            )}
+          </section>
+        )}
+
         {detail?.description && (
-          <section className="mt-4 rounded-md border border-border bg-background/40 p-3 text-xs text-muted-foreground">
+          <section className="mt-3 rounded-md border border-border bg-background/40 p-3 text-xs text-muted-foreground">
             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-foreground">
-              Notas de la actividad
+              Notas de la actividad (Intervals.icu)
             </div>
             <p className="whitespace-pre-wrap">{detail.description}</p>
           </section>

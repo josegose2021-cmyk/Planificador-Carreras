@@ -135,5 +135,8 @@ describe("Entrenamiento cruzado separado del plan", () => {
     const manual = { ...edited, id: "manual-cross-1", date: "2026-12-06", seconds: 1800 };
     expect(mergeCrossTraining([edited, manual], [gym])).toEqual([manual, edited]);
     expect(crossSummary([edited, manual]).gym).toBe(2);
+
+    const garminWithNotes = { ...imported, notes: "Molestia leve en gemelo" };
+    expect(mergeCrossTraining([garminWithNotes], [gym])[0]?.notes).toBe("Molestia leve en gemelo");
   });
 });

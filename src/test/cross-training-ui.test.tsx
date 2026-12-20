@@ -289,4 +289,43 @@ describe("Resumen semanal de CrossTrainingSection", () => {
     );
     expect(values).toEqual(["0sesiones", "1sesión · 30 km", "0sesiones", "01:15:00"]);
   });
+
+  it("guarda observaciones en entrenamiento cruzado y conserva origen Garmin si solo se editan observaciones", () => {
+    const handleSave = vi.fn();
+    const garminExtras = mergeCrossTraining([], [week1Gym]);
+
+    const { rerender } = render(
+      <CrossTrainingSection extras={[]} today="2026-12-03" onSave={handleSave} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /añadir extra manual/i }));
+    fireEvent.change(screen.getByPlaceholderText("HH:MM:SS"), {
+      target: { value: "00:50:00" },
+    });
+    fireEvent.change(screen.getByLabelText(/Observaciones \(para Coach IA\)/i), {
+      target: { value: "Trabajo de core y tobillo sin molestias" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /guardar extra/i }));
+
+    expect(handleSave).toHaveBeenCalledTimes(1);
+    expect(handleSave.mock.calls[0]?.[0]).toMatchObject({
+      source: "manual",
+      notes: "Trabajo de core y tobillo sin molestias",
+    });
+
+    handleSave.mockReset();
+    rerender(<CrossTrainingSection extras={garminExtras} today="2026-12-03" onSave={handleSave} />);
+    fireEvent.click(screen.getByRole("button", { name: /editar extra/i }));
+    fireEvent.change(screen.getByLabelText(/Observaciones \(para Coach IA\)/i), {
+      target: { value: "Sensación de fatiga media en cuádriceps" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /guardar extra/i }));
+
+    expect(handleSave).toHaveBeenCalledTimes(1);
+    expect(handleSave.mock.calls[0]?.[0]).toMatchObject({
+      id: "cross-w1-gym",
+      source: "Garmin",
+      notes: "Sensación de fatiga media en cuádriceps",
+    });
+  });
 });

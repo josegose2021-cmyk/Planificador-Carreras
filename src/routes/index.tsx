@@ -106,6 +106,7 @@ import {
   DEFAULT_SUB4_PROFILE,
   SESSION_TYPES,
   GARMIN_RUN_TYPES,
+  MAX_SESSION_NOTES_LENGTH,
   START,
   THRESHOLD,
   currentWeek,
@@ -128,6 +129,7 @@ import {
   normalizeCarbsPerGel,
   normalizeCarbsPerHour,
   runTypeHeadline,
+  sanitizeSessionNotes,
   sessionBreakdown,
   type CrossTraining,
   type ActivityDetail,
@@ -1304,14 +1306,19 @@ function Index() {
       document.removeEventListener("visibilitychange", check);
     };
   }, [ready, key, athlete, config, user, cloudSynced]);
-  function resolveActivity(target: Session | null) {
+  function resolveActivity(target: Session | null, rawNotes?: string) {
     const activity = inbox.pending[0];
     if (!activity) return;
     const accepted = acceptActivity(inbox, activity, target, startDate, totalWeeks);
     const session = accepted.session;
+    const cleanNotes = sanitizeSessionNotes(rawNotes);
+    const acceptedResults: Results = {};
+    for (const [id, r] of Object.entries(accepted.results)) {
+      acceptedResults[id] = cleanNotes ? { ...r, notes: cleanNotes } : r;
+    }
     const date = activity.start_date_local.slice(0, 10);
     const detail = extractActivityDetail(activity, activityDetails[session.id]);
-    setResults((old) => ({ ...old, ...accepted.results }));
+    setResults((old) => ({ ...old, ...acceptedResults }));
     setActivityDetails((old) => mergeActivityDetails(old, { [session.id]: detail }));
     if (target) setMoves((old) => ({ ...old, [target.id]: date }));
     setInbox(accepted.inbox);
@@ -1322,7 +1329,7 @@ function Index() {
       const uid = user.uid;
       const reportErr = (err: unknown) =>
         setFatalCloudError(err instanceof Error ? err : new Error(String(err)));
-      for (const [id, r] of Object.entries(accepted.results)) {
+      for (const [id, r] of Object.entries(acceptedResults)) {
         void saveSessionResultToCloud(uid, id, r).catch(reportErr);
       }
       void saveActivityDetailToCloud(uid, session.id, detail).catch(reportErr);
@@ -2536,6 +2543,7 @@ function Index() {
                               fallbackCadence: r.cadence,
                               fallbackZones: r.zones,
                               source: r.source,
+                              ...(r.notes ? { notes: r.notes } : {}),
                             })
                         : undefined
                     }
@@ -2576,6 +2584,7 @@ function Index() {
                 fallbackHr: extra.hr,
                 fallbackCalories: extra.calories,
                 source: extra.source,
+                ...(extra.notes ? { notes: extra.notes } : {}),
               })
             }
             onSave={(extra) => {
@@ -2843,7 +2852,7 @@ function Index() {
           if (!open) setEditing(null);
         }}
       >
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           {editing && (
             <EditSession
               key={editing.id}
@@ -3007,6 +3016,44 @@ function Index() {
           );
         })()}
         onAssignShoe={handleAssignShoe}
+        onSaveNotes={(targetKey, nextNotes) => {
+          const clean = sanitizeSessionNotes(nextNotes);
+          if (detailTarget?.isRun) {
+            const prev = results[targetKey];
+            if (!prev) return;
+            const updated: Result = { ...prev };
+            if (clean) updated.notes = clean;
+            else delete updated.notes;
+            setResults((old) => ({ ...old, [targetKey]: updated }));
+            if (user?.uid && user.emailVerified) {
+              void saveSessionResultToCloud(user.uid, targetKey, updated).catch((err) =>
+                setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+              );
+            }
+          } else {
+            const prevExtra = crossTraining.find((entry) => entry.id === targetKey);
+            if (!prevExtra) return;
+            const updated: CrossTraining = { ...prevExtra };
+            if (clean) updated.notes = clean;
+            else delete updated.notes;
+            setCrossTraining((old) =>
+              sortCrossTraining([...old.filter((entry) => entry.id !== targetKey), updated]),
+            );
+            if (user?.uid && user.emailVerified) {
+              void saveCrossTrainingToCloud(user.uid, updated).catch((err) =>
+                setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+              );
+            }
+          }
+          setDetailTarget((old) =>
+            old && old.key === targetKey
+              ? clean
+                ? { ...old, notes: clean }
+                : { ...old, notes: undefined }
+              : old,
+          );
+          setNotice("Observaciones guardadas.");
+        }}
         onRefresh={() => {
           if (detailTarget) void fetchActivityDetailFromIntervals(detailTarget, true);
         }}
@@ -3244,6 +3291,7 @@ function Index() {
             fallbackCadence: r.cadence,
             fallbackZones: r.zones,
             source: r.source,
+            ...(r.notes ? { notes: r.notes } : {}),
           })
         }
         onInspectPlanSession={(s) => setInspectingPlan(s)}
@@ -3291,6 +3339,7 @@ function Index() {
             fallbackCadence: r.cadence,
             fallbackZones: r.zones,
             source: r.source,
+            ...(r.notes ? { notes: r.notes } : {}),
           })
         }
         onGoToWeek={(week) => {
@@ -3575,6 +3624,14 @@ function SessionCard({
                 : "Hidratación general"}
             </span>
           </div>
+          {r?.notes && (
+            <p
+              className="mt-2 line-clamp-2 border-t border-border/60 pt-2 text-[11px] leading-snug text-muted-foreground"
+              data-testid={`session-notes-${s.id}`}
+            >
+              {r.notes}
+            </p>
+          )}
         </>
       ) : s.specialRace ? (
         <div className="flex flex-1 flex-col" data-testid={`session-plan-preview-${s.id}`}>
@@ -3719,6 +3776,7 @@ function EditSession({
       const cadence = Number(data.get("cadence"));
       const zones = Array.from({ length: 5 }, (_, i) => Number(data.get(`z${i}`)) * 60);
       const completed = data.get("completed") === "on";
+      const notes = sanitizeSessionNotes(data.get("notes"));
       const metricsChanged =
         !result.completed ||
         result.source !== "Garmin" ||
@@ -3737,6 +3795,7 @@ function EditSession({
           zones,
           completed,
           source: metricsChanged ? "manual" : "Garmin",
+          ...(notes ? { notes } : {}),
         },
         sessionType,
         garminType,
@@ -3842,6 +3901,17 @@ function EditSession({
             ))}
           </div>
         </fieldset>
+        <label>
+          Observaciones (para Coach IA)
+          <textarea
+            name="notes"
+            rows={2}
+            maxLength={MAX_SESSION_NOTES_LENGTH}
+            defaultValue={result.notes ?? ""}
+            placeholder="Ej. Sensaciones, viento, molestias, sueño, nutrición..."
+            className="min-h-[68px] w-full resize-y rounded-[4px] border border-border bg-secondary px-2.5 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+          />
+        </label>
         <label className="checkbox-label">
           <input type="checkbox" name="completed" defaultChecked />
           Sesión completada

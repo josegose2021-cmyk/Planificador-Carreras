@@ -22,6 +22,20 @@ import {
 
 export const GEMINI_ANALYZE_ENDPOINT = "/api/gemini/analyze";
 
+function combineNotes(...parts: Array<string | undefined>): string {
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const part of parts) {
+    const clean = part?.trim();
+    if (!clean) continue;
+    const normalized = clean.toLowerCase();
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    unique.push(clean);
+  }
+  return unique.join(" | ");
+}
+
 function formatHrZonesCatalog(thresholdHr: number): string {
   return computeHrZones(thresholdHr)
     .map((z) => `${z.zone} (${z.name}): ${z.range}`)
@@ -92,6 +106,7 @@ export function buildSessionCoachPrompt(input: SessionCoachPromptInput): string 
         : "No disponible";
 
   const driftLine = formatDriftSummary(input.detail);
+  const combinedNotes = combineNotes(input.notes, input.detail?.description);
 
   const lines = [
     "Actúa como un entrenador profesional de deportes de resistencia (running/maratón/trail).",
@@ -115,7 +130,7 @@ export function buildSessionCoachPrompt(input: SessionCoachPromptInput): string 
     `- Zonas cardíacas del usuario (LTHR ${input.thresholdHr} ppm): ${formatHrZonesCatalog(input.thresholdHr)}`,
     `- Distribución en zonas de esta sesión: ${formatSessionZonesBreakdown(input.zones)}`,
     ...(driftLine ? [`- Comparativa mitades (deriva): ${driftLine}`] : []),
-    `- Sensaciones / notas del corredor: ${input.notes?.trim() ? input.notes.trim() : "Sin notas registradas"}`,
+    `- Sensaciones / observaciones del corredor: ${combinedNotes || "Sin notas registradas"}`,
   ];
 
   return lines.join("\n");
@@ -160,7 +175,8 @@ export function buildWeeklyCoachPrompt(input: WeeklyCoachPromptInput): string {
           const detail = input.activityDetails[s.id];
           if (r?.completed) {
             const p = r.km > 0 && r.seconds > 0 ? `${pace(r.km, r.seconds)}/km` : "—";
-            return `  * [Completada] ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km -> Real ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})${detail?.description ? ` | Notas: ${detail.description.slice(0, 80)}` : ""}`;
+            const obs = combineNotes(r.notes, detail?.description);
+            return `  * [Completada] ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km -> Real ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})${obs ? ` | Observaciones: ${obs.slice(0, 300)}` : ""}`;
           }
           return `  * [Pendiente/No realizada] ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km`;
         })
@@ -168,10 +184,10 @@ export function buildWeeklyCoachPrompt(input: WeeklyCoachPromptInput): string {
 
   const crossLines =
     weekCross.length > 0
-      ? weekCross.map(
-          (c) =>
-            `  * ${c.date} · ${c.category === "bike" ? "Bicicleta" : c.category === "gym" ? "Gimnasio" : "Otro"} (${c.type}): ${duration(c.seconds)}${c.km > 0 ? `, ${c.km.toFixed(1)} km` : ""}${c.hr > 0 ? `, ${c.hr} ppm` : ""}`,
-        )
+      ? weekCross.map((c) => {
+          const obs = combineNotes(c.notes, input.activityDetails[c.id]?.description);
+          return `  * ${c.date} · ${c.category === "bike" ? "Bicicleta" : c.category === "gym" ? "Gimnasio" : "Otro"} (${c.type}): ${duration(c.seconds)}${c.km > 0 ? `, ${c.km.toFixed(1)} km` : ""}${c.hr > 0 ? `, ${c.hr} ppm` : ""}${obs ? ` | Observaciones: ${obs.slice(0, 300)}` : ""}`;
+        })
       : ["  * Ninguno registrado esta semana"];
 
   const nextWeekKm = Number(nextWeekSessions.reduce((acc, s) => acc + s.km, 0).toFixed(1));
@@ -291,7 +307,8 @@ export function buildGlobalPlanCoachPrompt(input: GlobalPlanCoachPromptInput): s
             modality: input.profile.modality,
             elevationGain: input.profile.elevationGain,
           });
-          return `  * ${s.date} · ${s.type} ("${s.goal}"): ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"} | Obj: ${bd.targetPace})`;
+          const obs = combineNotes(r.notes, input.activityDetails[s.id]?.description);
+          return `  * ${s.date} · ${s.type} ("${s.goal}"): ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"} | Obj: ${bd.targetPace})${obs ? ` | Observaciones: ${obs.slice(0, 180)}` : ""}`;
         })
       : ["  * Todavía no hay sesiones completadas hasta la fecha actual."];
 

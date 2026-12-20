@@ -43,6 +43,10 @@ describe("Plan exacto del maratón", () => {
       "w1-s4": manual,
       "w1-s1": garmin,
     });
+    const existingGarminWithNotes = { ...garmin, notes: "Sensación de viento fuerte" };
+    expect(
+      mergeSynced({ "w1-s1": existingGarminWithNotes }, { "w1-s1": garmin })["w1-s1"]?.notes,
+    ).toBe("Sensación de viento fuerte");
   });
   it.each([
     ["2026-12-04", "Trail de Cercedilla"],
