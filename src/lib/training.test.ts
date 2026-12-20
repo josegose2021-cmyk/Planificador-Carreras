@@ -170,6 +170,53 @@ describe("Plan exacto del maratón", () => {
     expect(matchActivities([a, a])["w1-s1"]?.km).toBe(8);
     expect(matchActivities([a, a])["w1-s1"]?.seconds).toBe(2400);
   });
+  it("redondea a 2 decimales los kilómetros y a enteros las métricas importadas de Intervals", () => {
+    const matched = matchActivities([
+      {
+        start_date_local: "2026-11-30T08:00:00",
+        type: "Run",
+        distance: 5123,
+        moving_time: 1520.6,
+        average_heartrate: 145.6,
+        average_cadence: 86.2,
+        icu_hr_zone_times: [
+          { id: "Z1", secs: 120.4 },
+          { id: "Z2", secs: 1400.6 },
+        ],
+      },
+      {
+        start_date_local: "2026-11-30T19:00:00",
+        type: "Run",
+        distance: 4879,
+        moving_time: 1479.2,
+        average_heartrate: 148.2,
+        average_cadence: 87.4,
+        icu_hr_zone_times: [
+          { id: "Z1", secs: 100.2 },
+          { id: "Z2", secs: 1379.1 },
+        ],
+      },
+    ]);
+    expect(matched["w1-s1"]).toMatchObject({
+      km: 10,
+      seconds: 3000,
+      hr: 147,
+      cadence: 173,
+      zones: [220, 2780, 0, 0, 0],
+    });
+
+    const single = matchActivities([
+      {
+        start_date_local: "2026-12-02T08:00:00",
+        type: "Run",
+        distance: 10234,
+        moving_time: 3120,
+        average_heartrate: 144.4,
+      },
+    ]);
+    expect(single["w1-s2"]?.km).toBe(10.23);
+    expect(single["w1-s2"]?.hr).toBe(144);
+  });
   it("valida el tiempo manual", () => {
     expect(parseDuration("01:30:00")).toBe(5400);
     expect(() => parseDuration("00:90:00")).toThrow();

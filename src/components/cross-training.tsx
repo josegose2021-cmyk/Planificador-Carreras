@@ -30,6 +30,7 @@ import {
   MAX_SESSION_NOTES_LENGTH,
   parseDuration,
   plan,
+  roundTo2Decimals,
   sanitizeSessionNotes,
   sortCrossTraining,
   START,
@@ -466,9 +467,9 @@ function ExtraForm({
               : category === "bike"
                 ? "Ride"
                 : "Otro";
-      const km = category === "bike" ? Number(data.get("km")) || 0 : 0;
-      const hr = Number(data.get("hr")) || 0;
-      const calories = Number(data.get("calories")) || 0;
+      const km = category === "bike" ? roundTo2Decimals(Number(data.get("km")) || 0) : 0;
+      const hr = Math.round(Number(data.get("hr")) || 0);
+      const calories = Math.round(Number(data.get("calories")) || 0);
       const notes = sanitizeSessionNotes(data.get("notes"));
       const metricsChanged =
         !extra ||
@@ -476,10 +477,10 @@ function ExtraForm({
         date !== extra.date ||
         category !== extra.category ||
         resolvedType !== extra.type ||
-        seconds !== extra.seconds ||
-        Math.abs(km - extra.km) > 0.001 ||
-        hr !== extra.hr ||
-        calories !== extra.calories;
+        seconds !== Math.round(extra.seconds || 0) ||
+        Math.abs(km - roundTo2Decimals(extra.km)) > 0.001 ||
+        hr !== Math.round(extra.hr || 0) ||
+        calories !== Math.round(extra.calories || 0);
       const fallbackId =
         typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
           ? crypto.randomUUID()
@@ -548,7 +549,7 @@ function ExtraForm({
             Duración (HH:MM:SS)
             <input
               name="time"
-              defaultValue={duration(extra?.seconds ?? 0)}
+              defaultValue={duration(Math.round(extra?.seconds ?? 0))}
               placeholder="HH:MM:SS"
               required
             />
@@ -561,14 +562,20 @@ function ExtraForm({
                 name="km"
                 min="0"
                 step="0.01"
-                defaultValue={extra?.km ?? 0}
+                defaultValue={roundTo2Decimals(extra?.km ?? 0)}
                 required
               />
             </label>
           )}
           <label>
             Pulsaciones medias (opcional)
-            <input type="number" name="hr" min="0" max="250" defaultValue={extra?.hr || ""} />
+            <input
+              type="number"
+              name="hr"
+              min="0"
+              max="250"
+              defaultValue={extra?.hr ? Math.round(extra.hr) : ""}
+            />
           </label>
           <label>
             Calorías (opcional)
@@ -577,7 +584,7 @@ function ExtraForm({
               name="calories"
               min="0"
               step="1"
-              defaultValue={extra?.calories || ""}
+              defaultValue={extra?.calories ? Math.round(extra.calories) : ""}
             />
           </label>
         </div>

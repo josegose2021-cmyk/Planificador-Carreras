@@ -1,5 +1,6 @@
 import {
   isDate,
+  roundTo2Decimals,
   sanitizeSessionNotes,
   type ActivityDetails,
   type ActivityInbox,
@@ -191,9 +192,17 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
   const results: Results = {};
   for (const [id, entry] of Object.entries(rawResults)) {
     if (!isObject(entry)) continue;
+    const rawEntry = entry as unknown as Results[string];
     const notes = sanitizeSessionNotes(entry["notes"]);
     results[id] = {
-      ...(entry as unknown as Results[string]),
+      ...rawEntry,
+      km: roundTo2Decimals(Number(rawEntry.km) || 0),
+      seconds: Math.round(Number(rawEntry.seconds) || 0),
+      hr: Math.round(Number(rawEntry.hr) || 0),
+      cadence: Math.round(Number(rawEntry.cadence) || 0),
+      zones: Array.isArray(rawEntry.zones)
+        ? rawEntry.zones.map((z) => Math.max(0, Math.round(Number(z) || 0)))
+        : [],
       ...(notes ? { notes } : {}),
     };
     if (!notes) {
@@ -206,9 +215,15 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
     : [];
   const crossTraining: CrossTraining[] = rawCross.map((item) => {
     const notes = sanitizeSessionNotes(item?.notes);
-    if (notes) return { ...item, notes };
     const { notes: _omit, ...rest } = item as CrossTraining & { notes?: unknown };
-    return rest;
+    return {
+      ...rest,
+      km: rest.category === "bike" ? roundTo2Decimals(Number(rest.km) || 0) : 0,
+      seconds: Math.round(Number(rest.seconds) || 0),
+      hr: Math.round(Number(rest.hr) || 0),
+      calories: Math.round(Number(rest.calories) || 0),
+      ...(notes ? { notes } : {}),
+    };
   });
 
   return {

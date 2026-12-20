@@ -128,6 +128,7 @@ import {
   getWeekStrengthTransferRecommendation,
   normalizeCarbsPerGel,
   normalizeCarbsPerHour,
+  roundTo2Decimals,
   runTypeHeadline,
   sanitizeSessionNotes,
   sessionBreakdown,
@@ -635,7 +636,15 @@ function Index() {
         JSON.parse(localStorage.getItem("sub4-garmin-types") ?? "{}") as GarminRunTypeOverrides,
       );
       setCrossTraining(
-        JSON.parse(localStorage.getItem("sub4-cross-training") ?? "[]") as CrossTraining[],
+        (JSON.parse(localStorage.getItem("sub4-cross-training") ?? "[]") as CrossTraining[]).map(
+          (entry) => ({
+            ...entry,
+            km: roundTo2Decimals(entry.km),
+            seconds: Math.round(entry.seconds || 0),
+            hr: Math.round(entry.hr || 0),
+            calories: Math.round(entry.calories || 0),
+          }),
+        ),
       );
       const savedInbox = localStorage.getItem("sub4-inbox");
       if (savedInbox) setInbox(JSON.parse(savedInbox) as ActivityInbox);
@@ -3766,26 +3775,36 @@ function EditSession({
   const [sessionType, setSessionType] = useState<SessionType>(session.type);
   const [garminType, setGarminType] = useState<GarminRunType>(currentGarminType);
   const [error, setError] = useState("");
+  const initialKm = roundTo2Decimals(result.km || session.km);
+  const initialSeconds = Math.round(result.seconds || 0);
+  const initialHr = Math.round(result.hr || 0);
+  const initialCadence = Math.round(result.cadence || 0);
+  const initialZonesMin = Array.from(
+    { length: 5 },
+    (_, i) => Math.round(((result.zones[i] ?? 0) / 60) * 10) / 10,
+  );
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     try {
-      const km = Number(data.get("km"));
+      const km = roundTo2Decimals(Number(data.get("km")));
       const seconds = parseDuration(String(data.get("time")));
-      const hr = Number(data.get("hr"));
-      const cadence = Number(data.get("cadence"));
-      const zones = Array.from({ length: 5 }, (_, i) => Number(data.get(`z${i}`)) * 60);
+      const hr = Math.round(Number(data.get("hr")) || 0);
+      const cadence = Math.round(Number(data.get("cadence")) || 0);
+      const zones = Array.from({ length: 5 }, (_, i) =>
+        Math.round((Number(data.get(`z${i}`)) || 0) * 60),
+      );
       const completed = data.get("completed") === "on";
       const notes = sanitizeSessionNotes(data.get("notes"));
       const metricsChanged =
         !result.completed ||
         result.source !== "Garmin" ||
-        Math.abs(km - result.km) > 0.001 ||
-        seconds !== result.seconds ||
-        hr !== result.hr ||
-        cadence !== result.cadence ||
+        Math.abs(km - roundTo2Decimals(result.km)) > 0.001 ||
+        seconds !== initialSeconds ||
+        hr !== initialHr ||
+        cadence !== initialCadence ||
         completed !== result.completed ||
-        zones.some((z, i) => Math.abs(z - (result.zones[i] ?? 0)) > 0.5);
+        zones.some((z, i) => Math.abs(z - Math.round((initialZonesMin[i] ?? 0) * 60)) > 0.5);
       onSave(
         {
           km,
@@ -3857,31 +3876,24 @@ function EditSession({
         <div className="form-grid">
           <label>
             Km reales
-            <input
-              name="km"
-              type="number"
-              min="0"
-              step="0.01"
-              defaultValue={result.km || session.km}
-              required
-            />
+            <input name="km" type="number" min="0" step="0.01" defaultValue={initialKm} required />
           </label>
           <label>
             Tiempo en movimiento
             <input
               name="time"
               placeholder="HH:MM:SS"
-              defaultValue={duration(result.seconds)}
+              defaultValue={duration(initialSeconds)}
               required
             />
           </label>
           <label>
             Pulsaciones medias
-            <input name="hr" type="number" min="0" max="250" defaultValue={result.hr} />
+            <input name="hr" type="number" min="0" max="250" defaultValue={initialHr} />
           </label>
           <label>
             Cadencia (ppm)
-            <input name="cadence" type="number" min="0" max="300" defaultValue={result.cadence} />
+            <input name="cadence" type="number" min="0" max="300" defaultValue={initialCadence} />
           </label>
         </div>
         <fieldset>
@@ -3895,7 +3907,7 @@ function EditSession({
                   name={`z${i}`}
                   min="0"
                   step="0.1"
-                  defaultValue={num((result.zones[i] ?? 0) / 60).replace(",", ".")}
+                  defaultValue={initialZonesMin[i]}
                 />
               </label>
             ))}

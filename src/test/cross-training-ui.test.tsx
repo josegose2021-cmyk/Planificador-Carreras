@@ -328,4 +328,48 @@ describe("Resumen semanal de CrossTrainingSection", () => {
       notes: "Sensación de fatiga media en cuádriceps",
     });
   });
+
+  it("permite editar una actividad de bici de Garmin que tenía más de 2 decimales sin error de validación", () => {
+    const handleSave = vi.fn();
+    render(
+      <CrossTrainingSection
+        extras={[
+          {
+            id: "cross-legacy-bike",
+            date: "2026-12-05",
+            category: "bike",
+            type: "Ride",
+            seconds: 5400,
+            km: 32.5438,
+            hr: 134.6,
+            calories: 420.4,
+            source: "Garmin",
+          },
+        ]}
+        today="2026-12-03"
+        onSave={handleSave}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /editar extra/i }));
+    const kmInput = screen.getByLabelText("Distancia (km)") as HTMLInputElement;
+    const form = kmInput.closest("form")!;
+    expect(kmInput.value).toBe("32.54");
+    expect(form.checkValidity()).toBe(true);
+
+    fireEvent.change(screen.getByLabelText(/Observaciones \(para Coach IA\)/i), {
+      target: { value: "Rodaje suave sin viento" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /guardar extra/i }));
+
+    expect(handleSave).toHaveBeenCalledTimes(1);
+    expect(handleSave.mock.calls[0]?.[0]).toMatchObject({
+      id: "cross-legacy-bike",
+      km: 32.54,
+      hr: 135,
+      calories: 420,
+      source: "Garmin",
+      notes: "Rodaje suave sin viento",
+    });
+  });
 });

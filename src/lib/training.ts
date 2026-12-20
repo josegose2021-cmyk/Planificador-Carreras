@@ -47,6 +47,10 @@ export interface Session {
   extra?: boolean;
 }
 export const MAX_SESSION_NOTES_LENGTH = 500;
+export function roundTo2Decimals(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
 export function sanitizeSessionNotes(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim().slice(0, MAX_SESSION_NOTES_LENGTH);
@@ -384,7 +388,13 @@ export function migrateResults(results: Results, sessions: Session[] = plan): Re
   const next: Results = {};
   for (const [key, value] of Object.entries(results)) {
     const id = byDate.get(key) ?? key;
-    next[id] = value;
+    next[id] = {
+      ...value,
+      km: roundTo2Decimals(value.km),
+      seconds: Math.round(value.seconds || 0),
+      hr: Math.round(value.hr || 0),
+      cadence: Math.round(value.cadence || 0),
+    };
   }
   return next;
 }
@@ -1519,11 +1529,11 @@ export function matchActivities(activities: Activity[], sessions: Session[] = pl
     const session = sessions.find((s) => s.date === date);
     if (!session || (a.type && !["Run", "VirtualRun", "TrailRun"].includes(a.type))) continue;
     const next: Result = {
-      km: (a.distance ?? 0) / 1000,
-      seconds: a.moving_time ?? 0,
-      hr: a.average_heartrate ?? 0,
+      km: roundTo2Decimals((a.distance ?? 0) / 1000),
+      seconds: Math.round(a.moving_time ?? 0),
+      hr: Math.round(a.average_heartrate ?? 0),
       cadence: Math.round((a.average_cadence ?? 0) * 2),
-      zones: (a.icu_hr_zone_times ?? []).map((z) => (typeof z === "number" ? z : z.secs)),
+      zones: (a.icu_hr_zone_times ?? []).map((z) => Math.round(typeof z === "number" ? z : z.secs)),
       completed: true,
       source: "Garmin",
     };
@@ -1534,7 +1544,7 @@ export function matchActivities(activities: Activity[], sessions: Session[] = pl
       next.cadence = seconds
         ? Math.round((old.cadence * old.seconds + next.cadence * next.seconds) / seconds)
         : 0;
-      next.km += old.km;
+      next.km = roundTo2Decimals(old.km + next.km);
       next.seconds = seconds;
       next.zones = Array.from({ length: 5 }, (_, i) => (old.zones[i] ?? 0) + (next.zones[i] ?? 0));
     }
@@ -1586,10 +1596,10 @@ export function mergeCrossTraining(old: CrossTraining[], activities: Activity[])
       date,
       category,
       type: activity.type ?? "Otro",
-      seconds: activity.moving_time ?? activity.elapsed_time ?? 0,
-      km: category === "bike" ? (activity.distance ?? 0) / 1000 : 0,
-      hr: activity.average_heartrate ?? 0,
-      calories: activity.calories ?? 0,
+      seconds: Math.round(activity.moving_time ?? activity.elapsed_time ?? 0),
+      km: category === "bike" ? roundTo2Decimals((activity.distance ?? 0) / 1000) : 0,
+      hr: Math.round(activity.average_heartrate ?? 0),
+      calories: Math.round(activity.calories ?? 0),
       source: "Garmin",
       ...(prevNotes ? { notes: prevNotes } : {}),
     });

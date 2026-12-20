@@ -139,4 +139,27 @@ describe("Entrenamiento cruzado separado del plan", () => {
     const garminWithNotes = { ...imported, notes: "Molestia leve en gemelo" };
     expect(mergeCrossTraining([garminWithNotes], [gym])[0]?.notes).toBe("Molestia leve en gemelo");
   });
+
+  it("redondea a 2 decimales la distancia de bici y a enteros pulso y calorías al importar", () => {
+    const extras = mergeCrossTraining(
+      [],
+      [
+        {
+          id: "bike-decimals",
+          start_date_local: "2026-12-05T09:00:00",
+          type: "Ride",
+          moving_time: 4321.7,
+          distance: 32547,
+          average_heartrate: 132.7,
+          calories: 480.6,
+        },
+      ],
+    );
+    expect(extras[0]).toMatchObject({
+      km: 32.55,
+      seconds: 4322,
+      hr: 133,
+      calories: 481,
+    });
+  });
 });

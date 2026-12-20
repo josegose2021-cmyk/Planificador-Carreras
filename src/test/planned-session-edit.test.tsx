@@ -95,4 +95,55 @@ describe("Edición de sesiones planificadas sin registrar", () => {
     expect(preview).not.toHaveTextContent("Hidratación");
     expect(preview).not.toHaveTextContent("Objetivo 20 km");
   });
+
+  it("permite editar una carrera importada con más de 2 decimales sin error de validación y conserva origen Garmin si solo cambian observaciones", () => {
+    localStorage.setItem(
+      "sub4-results",
+      JSON.stringify({
+        "w1-s1": {
+          km: 10.2345,
+          seconds: 3120,
+          hr: 145.4,
+          cadence: 174.2,
+          zones: [65, 1200, 0, 0, 0],
+          completed: true,
+          source: "Garmin",
+        },
+      }),
+    );
+
+    const Dashboard = Route.options.component;
+    if (!Dashboard) throw new Error("Missing dashboard component");
+
+    render(<Dashboard />);
+
+    const s1Button = screen.getAllByRole("button", { name: /^S1$/ })[0];
+    if (!s1Button) throw new Error("Missing S1 week button");
+    fireEvent.click(s1Button);
+
+    const editButtons = screen.getAllByRole("button", { name: /Editar/i });
+    fireEvent.click(editButtons[0]!);
+
+    const kmInput = screen.getByLabelText("Km reales") as HTMLInputElement;
+    const form = kmInput.closest("form")!;
+    expect(kmInput.value).toBe("10.23");
+    expect(form.checkValidity()).toBe(true);
+
+    fireEvent.change(screen.getByLabelText(/Observaciones \(para Coach IA\)/i), {
+      target: { value: "Buen ritmo y respiración cómoda" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Guardar sesión/i }));
+
+    const stored = JSON.parse(localStorage.getItem("sub4-results") ?? "{}") as Record<
+      string,
+      { km: number; hr: number; cadence: number; source: string; notes?: string }
+    >;
+    expect(stored["w1-s1"]).toMatchObject({
+      km: 10.23,
+      hr: 145,
+      cadence: 174,
+      source: "Garmin",
+      notes: "Buen ritmo y respiración cómoda",
+    });
+  }, 15000);
 });
