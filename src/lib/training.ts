@@ -3022,3 +3022,57 @@ export function computePreparationWrappedSummary(params: {
     topShoe,
   };
 }
+
+export type SeasonThemeKey = "christmas" | "winter" | "spring" | "summer" | "autumn";
+
+export interface SeasonalThemeInfo {
+  key: SeasonThemeKey;
+  label: string;
+  alt: string;
+  ambientNote: string;
+}
+
+export function resolveSeasonalTheme(dateStr: string): SeasonalThemeInfo {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  const month = match ? Number(match[2]) : new Date().getMonth() + 1;
+  const day = match ? Number(match[3]) : new Date().getDate();
+
+  if ((month === 12 && day >= 20) || (month === 1 && day <= 6)) {
+    return {
+      key: "christmas",
+      label: "Navidad",
+      alt: "Corredor entrenando al anochecer en una avenida iluminada por Navidad",
+      ambientNote: "Luces navideñas en ruta",
+    };
+  }
+  if ((month === 1 && day >= 7) || month === 2 || (month === 3 && day <= 19)) {
+    return {
+      key: "winter",
+      label: "Invierno",
+      alt: "Corredor entrenando al amanecer en una carretera de montaña invernal",
+      ambientNote: "Maňanas frías de invierno".replace("ň", "ñ"),
+    };
+  }
+  if ((month === 3 && day >= 20) || month === 4 || month === 5 || (month === 6 && day <= 20)) {
+    return {
+      key: "spring",
+      label: "Primavera",
+      alt: "Corredor entrenando al amanecer junto al río entre árboles en flor de primavera",
+      ambientNote: "Amanecer fresco de primavera",
+    };
+  }
+  if ((month === 6 && day >= 21) || month === 7 || month === 8 || (month === 9 && day <= 21)) {
+    return {
+      key: "summer",
+      label: "Verano",
+      alt: "Corredor entrenando al amanecer en una carretera costera de verano",
+      ambientNote: "Salida temprana de verano",
+    };
+  }
+  return {
+    key: "autumn",
+    label: "Otoño",
+    alt: "Corredor entrenando al amanecer por una carretera de bosque en otoño",
+    ambientNote: "Luz dorada de otoño",
+  };
+}

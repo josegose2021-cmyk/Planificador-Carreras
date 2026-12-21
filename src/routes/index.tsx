@@ -59,6 +59,11 @@ import { RaceDayDialog } from "@/components/race-day-dialog";
 import { WeeklyShareDialog } from "@/components/weekly-share-dialog";
 import { CoachAnalysisCard } from "@/components/coach-analysis-card";
 import {
+  SeasonalAmbientOverlay,
+  SeasonalBannerPhoto,
+  SeasonalDetailsItem,
+} from "@/components/seasonal-banner";
+import {
   buildGlobalPlanCoachPrompt,
   buildWeeklyCoachPrompt,
   requestGeminiCoachAnalysis,
@@ -130,6 +135,7 @@ import {
   getWeekStrengthTransferRecommendation,
   normalizeCarbsPerGel,
   normalizeCarbsPerHour,
+  resolveSeasonalTheme,
   roundTo2Decimals,
   runTypeHeadline,
   sanitizeSessionNotes,
@@ -2034,69 +2040,76 @@ function Index() {
         </div>
       </header>
       <main>
-        <section id="summary" className="race-banner">
-          <img src={cover.url} alt="Corredor entrenando en una carretera costera al amanecer" />
-          <div className="banner-shade" />
-          <div className="banner-content">
-            <div className="eyebrow" data-testid="hero-runner-name">
-              <span className="live-dot" />
-              {runnerDisplayName}
-            </div>
-            <h1>
-              Planificación{" "}
-              <span>
-                {isExample
-                  ? "Maratón"
-                  : activeProfile.raceName?.trim() ||
-                    (activeProfile.modality === "half-marathon"
-                      ? "Media Maratón"
+        {(() => {
+          const season = resolveSeasonalTheme(today);
+          return (
+            <section id="summary" className="race-banner" data-season={season.key}>
+              <SeasonalBannerPhoto season={season} />
+              <div className="banner-shade" />
+              <SeasonalAmbientOverlay season={season.key} />
+              <div className="banner-content">
+                <div className="eyebrow" data-testid="hero-runner-name">
+                  <span className="live-dot" />
+                  {runnerDisplayName}
+                </div>
+                <h1>
+                  Planificación{" "}
+                  <span>
+                    {isExample
+                      ? "Maratón"
+                      : activeProfile.raceName?.trim() ||
+                        (activeProfile.modality === "half-marathon"
+                          ? "Media Maratón"
+                          : activeProfile.modality === "long-trail"
+                            ? "Trail Largo"
+                            : "Maratón")}
+                  </span>
+                </h1>
+                <p>
+                  {totalWeeks} semanas de constancia · {activeProfile.sessionsPerWeek}{" "}
+                  sesiones/semana. Una línea de meta.
+                </p>
+                <div className="race-details">
+                  <span>
+                    <CalendarDays />
+                    {longPlanDate(raceDate)}
+                  </span>
+                  <span>
+                    <Flag />
+                    {activeProfile.modality === "half-marathon"
+                      ? "21,097 km"
                       : activeProfile.modality === "long-trail"
-                        ? "Trail Largo"
-                        : "Maratón")}
-              </span>
-            </h1>
-            <p>
-              {totalWeeks} semanas de constancia · {activeProfile.sessionsPerWeek} sesiones/semana.
-              Una línea de meta.
-            </p>
-            <div className="race-details">
-              <span>
-                <CalendarDays />
-                {longPlanDate(raceDate)}
-              </span>
-              <span>
-                <Flag />
-                {activeProfile.modality === "half-marathon"
-                  ? "21,097 km"
-                  : activeProfile.modality === "long-trail"
-                    ? activeProfile.elevationGain
-                      ? `+42 km (+${activeProfile.elevationGain}m D+)`
-                      : "+42 km Trail"
-                    : "42,195 km"}
-              </span>
-              <span>
-                <Timer />
-                {paces.rmRange} min/km
-              </span>
-            </div>
-          </div>
-          <div className="countdown">
-            <span>
-              {activeProfile.modality === "half-marathon"
-                ? "LA MEDIA MARATÓN TE ESPERA EN"
-                : activeProfile.modality === "long-trail"
-                  ? "EL TRAIL LARGO TE ESPERA EN"
-                  : "EL MARATÓN TE ESPERA EN"}
-            </span>
-            <div>
-              {daysToRace(today, raceDate)}
-              <small>días</small>
-            </div>
-            <p>
-              <Target /> OBJETIVO <strong>&lt; {targetShort}</strong>
-            </p>
-          </div>
-        </section>
+                        ? activeProfile.elevationGain
+                          ? `+42 km (+${activeProfile.elevationGain}m D+)`
+                          : "+42 km Trail"
+                        : "42,195 km"}
+                  </span>
+                  <span>
+                    <Timer />
+                    {paces.rmRange} min/km
+                  </span>
+                  <SeasonalDetailsItem season={season} />
+                </div>
+              </div>
+              <div className="countdown">
+                <span>
+                  {activeProfile.modality === "half-marathon"
+                    ? "LA MEDIA MARATÓN TE ESPERA EN"
+                    : activeProfile.modality === "long-trail"
+                      ? "EL TRAIL LARGO TE ESPERA EN"
+                      : "EL MARATÓN TE ESPERA EN"}
+                </span>
+                <div>
+                  {daysToRace(today, raceDate)}
+                  <small>días</small>
+                </div>
+                <p>
+                  <Target /> OBJETIVO <strong>&lt; {targetShort}</strong>
+                </p>
+              </div>
+            </section>
+          );
+        })()}
         <div className="content">
           {today >= raceDate && (
             <div

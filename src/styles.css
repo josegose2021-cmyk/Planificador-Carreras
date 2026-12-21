@@ -190,16 +190,134 @@ p {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 55%;
+  object-position: center 50%;
+}
+.seasonal-fallback {
+  position: absolute;
+  inset: 0;
+}
+.seasonal-fallback-christmas {
+  background: linear-gradient(125deg, #0b101b 0%, #1c1812 52%, #291b0f 100%);
+}
+.seasonal-fallback-winter {
+  background: linear-gradient(125deg, #0b121c 0%, #132030 55%, #1d293a 100%);
+}
+.seasonal-fallback-spring {
+  background: linear-gradient(125deg, #0d1512 0%, #16241d 55%, #26221c 100%);
+}
+.seasonal-fallback-summer {
+  background: linear-gradient(125deg, #0c1420 0%, #162230 52%, #2d1e12 100%);
+}
+.seasonal-fallback-autumn {
+  background: linear-gradient(125deg, #130f0c 0%, #241911 55%, #301d0e 100%);
 }
 .banner-shade {
   position: absolute;
   inset: 0;
+  z-index: 1;
   background: var(--banner-fade);
+}
+.seasonal-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.seasonal-christmas-glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 72% 18%, oklch(0.82 0.16 78 / 0.14), transparent 46%),
+    linear-gradient(180deg, oklch(0.82 0.15 75 / 0.09) 0%, transparent 26%);
+}
+.seasonal-christmas-stars {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.seasonal-twinkle-star {
+  fill: oklch(0.92 0.12 85 / 0.72);
+  animation: seasonal-twinkle 4.5s ease-in-out infinite;
+}
+.seasonal-twinkle-delay {
+  animation-delay: 2.1s;
+}
+.seasonal-winter-frost {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 82% 20%, oklch(0.84 0.06 230 / 0.12), transparent 52%);
+}
+.seasonal-spring-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 70% 15%, oklch(0.86 0.09 350 / 0.1), transparent 48%);
+}
+.seasonal-summer-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 65% 22%, oklch(0.82 0.16 65 / 0.16), transparent 52%);
+}
+.seasonal-autumn-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 26% 18%, oklch(0.76 0.16 55 / 0.14), transparent 48%);
+}
+.seasonal-particle {
+  position: absolute;
+  top: -10px;
+  border-radius: 999px;
+  will-change: transform, opacity;
+  animation: seasonal-drift 12s linear infinite;
+}
+.seasonal-particle-snow {
+  background: oklch(0.97 0.01 240 / 0.65);
+}
+.seasonal-particle-gold {
+  background: oklch(0.88 0.16 80 / 0.72);
+}
+.seasonal-particle-petal {
+  width: 6px;
+  height: 4px;
+  border-radius: 6px 1px 6px 1px;
+  background: oklch(0.86 0.1 350 / 0.55);
+}
+.seasonal-particle-leaf {
+  width: 7px;
+  height: 4px;
+  border-radius: 7px 1px 7px 1px;
+  background: oklch(0.72 0.16 52 / 0.62);
+}
+@keyframes seasonal-drift {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.75;
+  }
+  85% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(18px, 265px, 0) rotate(140deg);
+    opacity: 0;
+  }
+}
+@keyframes seasonal-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.85;
+  }
 }
 .banner-content,
 .countdown {
   position: relative;
+  z-index: 2;
 }
 .eyebrow {
   font-size: 9px;
