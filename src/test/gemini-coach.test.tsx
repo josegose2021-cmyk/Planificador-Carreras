@@ -254,6 +254,7 @@ describe("Coach IA en servidor (@google/genai)", () => {
       totalWeeks: 21,
       phaseLabel: "Adaptación",
       startDate: START,
+      today: "2026-12-08",
       sessions: plan,
       results: {
         ...results,
@@ -269,6 +270,7 @@ describe("Coach IA en servidor (@google/genai)", () => {
       thresholdHr: 172,
     });
     expect(weeklyPromptWithObs).toContain("MÁXIMO 150 palabras");
+    expect(weeklyPromptWithObs).toContain("FINALIZADA");
     expect(weeklyPromptWithObs).toContain("Fuerza piernas");
     expect(weeklyPromptWithObs).toContain("Rodillo suave Z2");
     expect(weeklyPromptWithObs).toContain("Carga planificada SEMANA 2");
@@ -278,6 +280,31 @@ describe("Coach IA en servidor (@google/genai)", () => {
     expect(weeklyPromptWithObs).toContain(
       "Observaciones: Sentadillas pesadas 4x6, buena estabilidad",
     );
+
+    // Análisis a mitad de semana (jueves con 2 de 4 sesiones hechas y 2 aún por llegar)
+    const midWeekPrompt = buildWeeklyCoachPrompt({
+      week: 1,
+      totalWeeks: 21,
+      phaseLabel: "Adaptación",
+      startDate: START,
+      today: "2026-12-03", // Jueves de la semana 1 (sesiones: lun 30 nov, mie 2 dic, jue 3 dic, sab 5 dic)
+      sessions: plan,
+      results: {
+        "w1-s1": results["w1-s1"]!,
+        "w1-s2": results["w1-s2"]!,
+      },
+      crossTraining,
+      activityDetails,
+      thresholdHr: 172,
+    });
+    expect(midWeekPrompt).toContain("hoy es Jueves 2026-12-03");
+    expect(midWeekPrompt).toContain("EN CURSO");
+    expect(midWeekPrompt).toContain("2 de 4 completadas");
+    expect(midWeekPrompt).toContain("0 sin hacer de días anteriores");
+    expect(midWeekPrompt).toContain("2 programadas entre hoy y el domingo");
+    expect(midWeekPrompt).toContain("[Pendiente hoy] Jueves 2026-12-03");
+    expect(midWeekPrompt).toContain("[Programada próximamente] Sábado 2026-12-05");
+    expect(midWeekPrompt).not.toContain("[No realizada]");
 
     const globalPrompt = buildGlobalPlanCoachPrompt({
       profile: {

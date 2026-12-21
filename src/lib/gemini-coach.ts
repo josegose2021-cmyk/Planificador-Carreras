@@ -1,15 +1,18 @@
 import {
+  WEEKDAY_NAMES_ES,
+  addDays,
   computeHrZones,
   computePreparationWrappedSummary,
   computeTrainingPaces,
+  daysToRace,
   duration,
   getWeekStrengthTransferRecommendation,
+  isDate,
   pace,
   parseDuration,
   sessionBreakdown,
   weekDays,
-  addDays,
-  daysToRace,
+  weekdayOfDate,
   type ActivityDetail,
   type ActivityDetails,
   type CrossTraining,
@@ -136,11 +139,17 @@ export function buildSessionCoachPrompt(input: SessionCoachPromptInput): string 
   return lines.join("\n");
 }
 
+function localTodayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
 export interface WeeklyCoachPromptInput {
   week: number;
   totalWeeks: number;
   phaseLabel: string;
   startDate: string;
+  today?: string;
   sessions: Session[];
   results: Results;
   crossTraining: CrossTraining[];
@@ -154,18 +163,37 @@ export function buildWeeklyCoachPrompt(input: WeeklyCoachPromptInput): string {
   const nextWeekSessions = nextWeek ? input.sessions.filter((s) => s.week === nextWeek) : [];
 
   const days = weekDays(addDays(input.startDate, (input.week - 1) * 7));
+  const weekStart = days[0] ?? input.startDate;
+  const weekEnd = days[6] ?? addDays(weekStart, 6);
+  const today = input.today && isDate(input.today) ? input.today : localTodayIso();
+  const todayWeekday = WEEKDAY_NAMES_ES[weekdayOfDate(today)] ?? "";
+  const weekStatus: "futura" | "en_curso" | "finalizada" =
+    today < weekStart ? "futura" : today > weekEnd ? "finalizada" : "en_curso";
+  const dayOfWeekNumber = weekdayOfDate(today) + 1;
+
   const weekCross = input.crossTraining.filter((c) => days.includes(c.date));
 
   const plannedKm = Number(weekSessions.reduce((acc, s) => acc + s.km, 0).toFixed(1));
-  const actualKm = Number(
-    weekSessions
-      .filter((s) => input.results[s.id]?.completed)
-      .reduce((acc, s) => acc + (input.results[s.id]?.km ?? 0), 0)
-      .toFixed(1),
+  const completedSessions = weekSessions.filter((s) => input.results[s.id]?.completed);
+  const upcomingSessions = weekSessions.filter(
+    (s) => !input.results[s.id]?.completed && (weekStatus === "futura" || s.date >= today),
   );
-  const totalRunSec = weekSessions
-    .filter((s) => input.results[s.id]?.completed)
-    .reduce((acc, s) => acc + (input.results[s.id]?.seconds ?? 0), 0);
+  const missedSessions = weekSessions.filter(
+    (s) => !input.results[s.id]?.completed && weekStatus !== "futura" && s.date < today,
+  );
+  const dueOrCompletedSessions = weekSessions.filter(
+    (s) => input.results[s.id]?.completed || (weekStatus !== "futura" && s.date < today),
+  );
+  const plannedDueKm = Number(dueOrCompletedSessions.reduce((acc, s) => acc + s.km, 0).toFixed(1));
+  const upcomingKm = Number(upcomingSessions.reduce((acc, s) => acc + s.km, 0).toFixed(1));
+
+  const actualKm = Number(
+    completedSessions.reduce((acc, s) => acc + (input.results[s.id]?.km ?? 0), 0).toFixed(1),
+  );
+  const totalRunSec = completedSessions.reduce(
+    (acc, s) => acc + (input.results[s.id]?.seconds ?? 0),
+    0,
+  );
   const totalCrossSec = weekCross.reduce((acc, c) => acc + c.seconds, 0);
 
   const runLines =
@@ -173,12 +201,19 @@ export function buildWeeklyCoachPrompt(input: WeeklyCoachPromptInput): string {
       ? weekSessions.map((s) => {
           const r = input.results[s.id];
           const detail = input.activityDetails[s.id];
+          const dayName = WEEKDAY_NAMES_ES[weekdayOfDate(s.date)] ?? "";
           if (r?.completed) {
             const p = r.km > 0 && r.seconds > 0 ? `${pace(r.km, r.seconds)}/km` : "—";
             const obs = combineNotes(r.notes, detail?.description);
-            return `  * [Completada] ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km -> Real ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})${obs ? ` | Observaciones: ${obs.slice(0, 300)}` : ""}`;
+            return `  * [Completada] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km -> Real ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})${obs ? ` | Observaciones: ${obs.slice(0, 300)}` : ""}`;
           }
-          return `  * [Pendiente/No realizada] ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km`;
+          if (weekStatus === "futura" || s.date > today) {
+            return `  * [Programada próximamente] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km (pendiente para los próximos días)`;
+          }
+          if (s.date === today) {
+            return `  * [Pendiente hoy] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km (toca hoy, aún sin registrar)`;
+          }
+          return `  * [No realizada] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km`;
         })
       : ["  * Sin carreras planificadas esta semana"];
 
@@ -186,7 +221,8 @@ export function buildWeeklyCoachPrompt(input: WeeklyCoachPromptInput): string {
     weekCross.length > 0
       ? weekCross.map((c) => {
           const obs = combineNotes(c.notes, input.activityDetails[c.id]?.description);
-          return `  * ${c.date} · ${c.category === "bike" ? "Bicicleta" : c.category === "gym" ? "Gimnasio" : "Otro"} (${c.type}): ${duration(c.seconds)}${c.km > 0 ? `, ${c.km.toFixed(1)} km` : ""}${c.hr > 0 ? `, ${c.hr} ppm` : ""}${obs ? ` | Observaciones: ${obs.slice(0, 300)}` : ""}`;
+          const dayName = WEEKDAY_NAMES_ES[weekdayOfDate(c.date)] ?? "";
+          return `  * ${dayName} ${c.date} · ${c.category === "bike" ? "Bicicleta" : c.category === "gym" ? "Gimnasio" : "Otro"} (${c.type}): ${duration(c.seconds)}${c.km > 0 ? `, ${c.km.toFixed(1)} km` : ""}${c.hr > 0 ? `, ${c.hr} ppm` : ""}${obs ? ` | Observaciones: ${obs.slice(0, 300)}` : ""}`;
         })
       : ["  * Ninguno registrado esta semana"];
 
@@ -195,15 +231,59 @@ export function buildWeeklyCoachPrompt(input: WeeklyCoachPromptInput): string {
     .map((s) => `${s.type} (${s.km} km: ${s.goal})`)
     .join(" | ");
 
+  const instructionLines =
+    weekStatus === "en_curso"
+      ? [
+          "Actúa como entrenador experto de resistencia.",
+          `Fecha actual: hoy es ${todayWeekday} ${today} (día ${dayOfWeekNumber} de 7 de esta semana, que AÚN ESTÁ EN CURSO).`,
+          `IMPORTANTE: La semana no ha terminado todavía; NO des por perdidas ni penalices las sesiones programadas para hoy (${todayWeekday}) ni para los próximos días de la semana. Valora únicamente el cumplimiento real hasta este punto de la semana y orienta el consejo a completar bien lo que queda de semana y preparar la siguiente.`,
+          "Haz un resumen ejecutivo de la semana hasta hoy en español (MÁXIMO 150 palabras en total), usando viñetas y negritas limpias:",
+          `- **Balance hasta hoy (${todayWeekday}):** comparación entre lo completado hasta este día y lo previsto hasta ahora (sin penalizar lo que aún falta por correr)`,
+          "- **Impacto del entrenamiento cruzado:** efecto de bici, fuerza u otros en la fatiga/base",
+          "- **Resto de semana y semana siguiente:** recomendaciones o precauciones clave para las sesiones pendientes y la próxima semana",
+        ]
+      : weekStatus === "futura"
+        ? [
+            "Actúa como entrenador experto de resistencia.",
+            `Fecha actual: hoy es ${todayWeekday} ${today}. Esta semana (${weekStart} al ${weekEnd}) es FUTURA y aún no ha comenzado.`,
+            "Haz un resumen ejecutivo previo de esta semana planificada en español (MÁXIMO 150 palabras en total), usando viñetas y negritas limpias:",
+            "- **Balance de carga prevista:** valoración del volumen e intensidad programados",
+            "- **Impacto del entrenamiento cruzado:** cómo encajar bici, fuerza u otros sin sobrecargar",
+            "- **Enfoque y preparación:** recomendaciones clave para afrontar esta semana y la siguiente",
+          ]
+        : [
+            "Actúa como entrenador experto de resistencia.",
+            `Fecha actual: hoy es ${todayWeekday} ${today}. Esta semana (${weekStart} al ${weekEnd}) ya está FINALIZADA.`,
+            "Haz un resumen ejecutivo de esta semana de entrenamiento en español (MÁXIMO 150 palabras en total), usando viñetas y negritas limpias:",
+            "- **Balance de carga:** comparación entre lo planificado y lo realizado",
+            "- **Impacto del entrenamiento cruzado:** efecto de bici, fuerza u otros en la fatiga/base",
+            "- **Enfoque semana siguiente:** recomendaciones o precauciones clave",
+          ];
+
+  const statusSummaryLines =
+    weekStatus === "en_curso"
+      ? [
+          `- Estado de la semana: EN CURSO (hoy es ${todayWeekday} ${today}, día ${dayOfWeekNumber}/7)`,
+          `- Sesiones de carrera hasta hoy: ${completedSessions.length} de ${weekSessions.length} completadas (${missedSessions.length} sin hacer de días anteriores · ${upcomingSessions.length} programadas entre hoy y el domingo ${weekEnd})`,
+          `- Kilómetros carrera: ${actualKm} km reales hasta hoy (${plannedDueKm} km previstos en sesiones anteriores/completadas · ${upcomingKm} km pendientes esta semana · ${plannedKm} km objetivo semanal completo)`,
+        ]
+      : weekStatus === "futura"
+        ? [
+            `- Estado de la semana: FUTURA (aún no iniciada; hoy es ${todayWeekday} ${today})`,
+            `- Sesiones de carrera: ${completedSessions.length} de ${weekSessions.length} completadas · ${upcomingSessions.length} programadas`,
+            `- Kilómetros carrera: ${actualKm} km reales / ${plannedKm} km planificados`,
+          ]
+        : [
+            `- Estado de la semana: FINALIZADA (analizada el ${todayWeekday} ${today})`,
+            `- Sesiones de carrera: ${completedSessions.length} de ${weekSessions.length} completadas`,
+            `- Kilómetros carrera: ${actualKm} km reales / ${plannedKm} km planificados`,
+          ];
+
   const lines = [
-    "Actúa como entrenador experto de resistencia.",
-    "Haz un resumen ejecutivo de esta semana de entrenamiento en español (MÁXIMO 150 palabras en total), usando viñetas y negritas limpias:",
-    "- **Balance de carga:** comparación entre lo planificado y lo realizado",
-    "- **Impacto del entrenamiento cruzado:** efecto de bici, fuerza u otros en la fatiga/base",
-    "- **Enfoque semana siguiente:** recomendaciones o precauciones clave",
+    ...instructionLines,
     "",
-    `SEMANA ${input.week} DE ${input.totalWeeks} (${input.phaseLabel || "Base"}):`,
-    `- Kilómetros carrera: ${actualKm} km reales / ${plannedKm} km planificados`,
+    `SEMANA ${input.week} DE ${input.totalWeeks} (${input.phaseLabel || "Base"}) · DEL ${weekStart} AL ${weekEnd}:`,
+    ...statusSummaryLines,
     `- Tiempo total: ${duration(totalRunSec)} corriendo + ${duration(totalCrossSec)} entrenamiento cruzado (${duration(totalRunSec + totalCrossSec)} total)`,
     `- Umbral LTHR del corredor: ${input.thresholdHr} ppm`,
     `- Sesiones de carrera de la semana:`,

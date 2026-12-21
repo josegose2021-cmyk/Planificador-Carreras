@@ -109,6 +109,8 @@ import {
   MAX_SESSION_NOTES_LENGTH,
   START,
   THRESHOLD,
+  WEEKDAY_NAMES_ES,
+  addDays,
   currentWeek,
   daysToRace,
   currentMilestone,
@@ -132,6 +134,7 @@ import {
   runTypeHeadline,
   sanitizeSessionNotes,
   sessionBreakdown,
+  weekdayOfDate,
   type CrossTraining,
   type ActivityDetail,
   type ActivityDetails,
@@ -1634,6 +1637,7 @@ function Index() {
         totalWeeks,
         phaseLabel: activeWeekLabels[targetWeek] ?? "Base",
         startDate,
+        today,
         sessions,
         results,
         crossTraining,
@@ -2478,18 +2482,31 @@ function Index() {
               })()}
             {weekCoachState.open && (selected === "all" || weekCoachState.week === selected) && (
               <div className="mb-4" data-testid="weekly-coach-container">
-                <CoachAnalysisCard
-                  title={`Coach IA · Cierre Semana ${weekCoachState.week}`}
-                  subtitle={activeWeekLabels[weekCoachState.week] ?? "Balance semanal"}
-                  loading={weekCoachState.loading}
-                  text={weekCoachState.text}
-                  error={weekCoachState.error}
-                  onRetry={() => void handleAnalyzeWeekWithAi(weekCoachState.week)}
-                  onClose={() => {
-                    weekCoachAbortRef.current?.abort();
-                    setWeekCoachState((prev) => ({ ...prev, open: false, loading: false }));
-                  }}
-                />
+                {(() => {
+                  const days = weekDays(addDays(startDate, (weekCoachState.week - 1) * 7));
+                  const wStart = days[0] ?? startDate;
+                  const wEnd = days[6] ?? addDays(wStart, 6);
+                  const title =
+                    today < wStart
+                      ? `Coach IA · Previa Semana ${weekCoachState.week}`
+                      : today > wEnd
+                        ? `Coach IA · Cierre Semana ${weekCoachState.week}`
+                        : `Coach IA · Semana ${weekCoachState.week} (${WEEKDAY_NAMES_ES[weekdayOfDate(today)]})`;
+                  return (
+                    <CoachAnalysisCard
+                      title={title}
+                      subtitle={activeWeekLabels[weekCoachState.week] ?? "Balance semanal"}
+                      loading={weekCoachState.loading}
+                      text={weekCoachState.text}
+                      error={weekCoachState.error}
+                      onRetry={() => void handleAnalyzeWeekWithAi(weekCoachState.week)}
+                      onClose={() => {
+                        weekCoachAbortRef.current?.abort();
+                        setWeekCoachState((prev) => ({ ...prev, open: false, loading: false }));
+                      }}
+                    />
+                  );
+                })()}
               </div>
             )}
             <div className="sessions-grid">

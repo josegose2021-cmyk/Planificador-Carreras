@@ -2681,7 +2681,7 @@ export interface PreparationWrappedSummary {
   topShoe: ShoeWrappedMetric | null;
 }
 
-const WEEKDAY_NAMES_ES = [
+export const WEEKDAY_NAMES_ES = [
   "Lunes",
   "Martes",
   "Miércoles",
