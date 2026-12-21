@@ -46,34 +46,3 @@ export default defineConfig({
     },
   },
 });
-
-  vite: {
-    optimizeDeps: {
-      include: [
-        "@radix-ui/react-dialog",
-        "@radix-ui/react-hover-card",
-        "@radix-ui/react-select",
-        "@radix-ui/react-slot",
-        "@radix-ui/react-tooltip",
-        "@tanstack/react-query",
-        "@tanstack/react-router",
-        "class-variance-authority",
-        "clsx",
-        "firebase/app",
-        "firebase/auth",
-        "firebase/firestore",
-        "leaflet",
-        "lucide-react",
-        "recharts",
-        "tailwind-merge",
-      ],
-    },
-    server: {
-      host: "0.0.0.0",
-      port: 3000,
-      allowedHosts: true,
-      hmr: process.env["DISABLE_HMR"] !== "true",
-      watch: process.env["DISABLE_HMR"] === "true" ? null : {},
-    },
-  },
-});
