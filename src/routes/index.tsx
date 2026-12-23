@@ -2892,83 +2892,133 @@ function Index() {
         }}
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto">
-          {editing && (
-            <EditSession
-              key={editing.id}
-              session={editing}
-              result={results[editing.id] ?? blank}
-              currentGarminType={
-                garminRunTypes[editing.id] ?? detectGarminRunType(activityDetails[editing.id]?.name)
-              }
-              onSave={(r, nextType, nextGarminType) => {
-                const sessionId = editing.id;
-                const prevResult = results[sessionId];
-                const resultChanged =
-                  !prevResult || JSON.stringify(prevResult) !== JSON.stringify(r);
-                if (resultChanged) {
-                  setResults((old) => ({ ...old, [sessionId]: r }));
-                  if (user?.uid && user.emailVerified) {
-                    void saveSessionResultToCloud(user.uid, sessionId, r).catch((err) =>
-                      setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
-                    );
-                  }
-                }
-                const currentGarmin =
-                  garminRunTypes[sessionId] ??
-                  detectGarminRunType(activityDetails[sessionId]?.name);
-                if (nextGarminType !== currentGarmin) {
-                  setGarminRunTypes((old) => ({ ...old, [sessionId]: nextGarminType }));
-                  if (user?.uid && user.emailVerified) {
-                    void saveSessionGarminTypeToCloud(user.uid, sessionId, nextGarminType).catch(
-                      (err) =>
-                        setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
-                    );
-                  }
-                }
-                if (nextType !== editing.type) {
-                  if (editing.extra) {
-                    const updatedExtra: Session = { ...editing, type: nextType };
-                    setInbox((old) => ({
-                      ...old,
-                      extras: old.extras.map((ex) => (ex.id === sessionId ? updatedExtra : ex)),
-                    }));
-                    if (user?.uid && user.emailVerified) {
-                      void saveExtraSessionToCloud(user.uid, updatedExtra).catch((err) =>
-                        setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+          {editing &&
+            (() => {
+              const assignedShoeId = shoeAssignments[editing.id] ?? "";
+              const effectiveShoeId = assignedShoeId
+                ? assignedShoeId
+                : isJosePlan
+                  ? (() => {
+                      const d = activityDetails[editing.id];
+                      const r = results[editing.id];
+                      const gType =
+                        garminRunTypes[editing.id] ?? detectGarminRunType(d?.name, editing.type);
+                      const isTrail =
+                        gType === "Trail running" ||
+                        gType === "Ultra trail" ||
+                        editing.type === "Trail" ||
+                        editing.type === "TrailRun" ||
+                        /trail|monta[ñn]a/i.test(`${d?.name ?? ""} ${editing.goal}`);
+                      return (
+                        resolveShoeForSession(
+                          editing.id,
+                          Math.max(d?.distanceKm || r?.km || 0, editing.km),
+                          isTrail,
+                          shoes,
+                          shoeAssignments,
+                          {
+                            date: editing.date,
+                            type: editing.type,
+                            goal: editing.goal,
+                            name: d?.name,
+                            joseMode: true,
+                          },
+                        )?.id ?? ""
                       );
-                    }
-                  } else {
-                    const baseType = plannedById.get(sessionId)?.type;
-                    if (baseType && nextType === baseType) {
-                      setTypeOverrides((old) => {
-                        const next = { ...old };
-                        delete next[sessionId];
-                        return next;
-                      });
-                      if (user?.uid && user.emailVerified) {
-                        void deleteSessionTypeFromCloud(user.uid, sessionId).catch((err) =>
-                          setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
-                        );
-                      }
-                    } else {
-                      setTypeOverrides((old) => ({ ...old, [sessionId]: nextType }));
-                      if (user?.uid && user.emailVerified) {
-                        void saveSessionTypeToCloud(user.uid, sessionId, nextType).catch((err) =>
-                          setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
-                        );
-                      }
-                    }
+                    })()
+                  : "";
+              return (
+                <EditSession
+                  key={editing.id}
+                  session={editing}
+                  result={results[editing.id] ?? blank}
+                  currentGarminType={
+                    garminRunTypes[editing.id] ??
+                    detectGarminRunType(activityDetails[editing.id]?.name)
                   }
-                }
-                setEditing(null);
-                setNotice(
-                  user
-                    ? "Sesión guardada en la nube. Tu progreso está actualizado."
-                    : "Sesión guardada en este navegador. Tu progreso está actualizado.",
-                );
-              }}
-            />
-          )}
+                  shoes={shoes}
+                  currentShoeId={effectiveShoeId}
+                  onSave={(r, nextType, nextGarminType, nextShoeId) => {
+                    const sessionId = editing.id;
+                    const prevResult = results[sessionId];
+                    const resultChanged =
+                      !prevResult || JSON.stringify(prevResult) !== JSON.stringify(r);
+                    if (resultChanged) {
+                      setResults((old) => ({ ...old, [sessionId]: r }));
+                      if (user?.uid && user.emailVerified) {
+                        void saveSessionResultToCloud(user.uid, sessionId, r).catch((err) =>
+                          setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+                        );
+                      }
+                    }
+                    const currentGarmin =
+                      garminRunTypes[sessionId] ??
+                      detectGarminRunType(activityDetails[sessionId]?.name);
+                    if (nextGarminType !== currentGarmin) {
+                      setGarminRunTypes((old) => ({ ...old, [sessionId]: nextGarminType }));
+                      if (user?.uid && user.emailVerified) {
+                        void saveSessionGarminTypeToCloud(
+                          user.uid,
+                          sessionId,
+                          nextGarminType,
+                        ).catch((err) =>
+                          setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+                        );
+                      }
+                    }
+                    if (nextShoeId !== effectiveShoeId) {
+                      handleAssignShoe(sessionId, nextShoeId);
+                    }
+                    if (nextType !== editing.type) {
+                      if (editing.extra) {
+                        const updatedExtra: Session = { ...editing, type: nextType };
+                        setInbox((old) => ({
+                          ...old,
+                          extras: old.extras.map((ex) => (ex.id === sessionId ? updatedExtra : ex)),
+                        }));
+                        if (user?.uid && user.emailVerified) {
+                          void saveExtraSessionToCloud(user.uid, updatedExtra).catch((err) =>
+                            setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+                          );
+                        }
+                      } else {
+                        const baseType = plannedById.get(sessionId)?.type;
+                        if (baseType && nextType === baseType) {
+                          setTypeOverrides((old) => {
+                            const next = { ...old };
+                            delete next[sessionId];
+                            return next;
+                          });
+                          if (user?.uid && user.emailVerified) {
+                            void deleteSessionTypeFromCloud(user.uid, sessionId).catch((err) =>
+                              setFatalCloudError(
+                                err instanceof Error ? err : new Error(String(err)),
+                              ),
+                            );
+                          }
+                        } else {
+                          setTypeOverrides((old) => ({ ...old, [sessionId]: nextType }));
+                          if (user?.uid && user.emailVerified) {
+                            void saveSessionTypeToCloud(user.uid, sessionId, nextType).catch(
+                              (err) =>
+                                setFatalCloudError(
+                                  err instanceof Error ? err : new Error(String(err)),
+                                ),
+                            );
+                          }
+                        }
+                      }
+                    }
+                    setEditing(null);
+                    setNotice(
+                      user
+                        ? "Sesión guardada en la nube. Tu progreso está actualizado."
+                        : "Sesión guardada en este navegador. Tu progreso está actualizado.",
+                    );
+                  }}
+                />
+              );
+            })()}
         </DialogContent>
       </Dialog>
       <Dialog
@@ -3030,6 +3080,11 @@ function Index() {
         assignedShoeId={detailTarget ? shoeAssignments[detailTarget.key] : undefined}
         resolvedShoe={(() => {
           if (!detailTarget || !detailTarget.isRun) return undefined;
+          const assignedId = shoeAssignments[detailTarget.key];
+          if (assignedId) {
+            return shoes.find((sh) => sh.id === assignedId);
+          }
+          if (!isJosePlan) return undefined;
           const s = sessions.find((item) => item.id === detailTarget.key);
           const d = activityDetails[detailTarget.key];
           const gType = garminRunTypes[detailTarget.key] ?? detectGarminRunType(d?.name, s?.type);
@@ -3050,7 +3105,7 @@ function Index() {
               type: s?.type,
               goal: s?.goal ?? detailTarget.title,
               name: d?.name,
-              joseMode: isJosePlan,
+              joseMode: true,
             },
           );
         })()}
@@ -3791,19 +3846,32 @@ function SessionCard({
     </article>
   );
 }
+const NONE_SHOE_VALUE = "__none__";
 function EditSession({
   session,
   result,
   currentGarminType,
+  shoes,
+  currentShoeId,
   onSave,
 }: {
   session: Session;
   result: Result;
   currentGarminType: GarminRunType;
-  onSave: (r: Result, nextType: SessionType, nextGarminType: GarminRunType) => void;
+  shoes: Shoe[];
+  currentShoeId: string;
+  onSave: (
+    r: Result,
+    nextType: SessionType,
+    nextGarminType: GarminRunType,
+    nextShoeId: string,
+  ) => void;
 }) {
   const [sessionType, setSessionType] = useState<SessionType>(session.type);
   const [garminType, setGarminType] = useState<GarminRunType>(currentGarminType);
+  const [shoeId, setShoeId] = useState<string>(
+    currentShoeId && shoes.some((s) => s.id === currentShoeId) ? currentShoeId : NONE_SHOE_VALUE,
+  );
   const [error, setError] = useState("");
   const initialKm = roundTo2Decimals(result.km || session.km);
   const initialSeconds = Math.round(result.seconds || 0);
@@ -3835,6 +3903,7 @@ function EditSession({
         cadence !== initialCadence ||
         completed !== result.completed ||
         zones.some((z, i) => Math.abs(z - Math.round((initialZonesMin[i] ?? 0) * 60)) > 0.5);
+      const nextShoeId = shoeId === NONE_SHOE_VALUE ? "" : shoeId;
       onSave(
         {
           km,
@@ -3848,6 +3917,7 @@ function EditSession({
         },
         sessionType,
         garminType,
+        nextShoeId,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Revisa los datos.");
@@ -3903,6 +3973,31 @@ function EditSession({
             </SelectContent>
           </Select>
         </label>
+        {shoes.length > 0 ? (
+          <label>
+            Zapatilla
+            <Select value={shoeId} onValueChange={setShoeId}>
+              <SelectTrigger
+                aria-label="Zapatilla"
+                className="h-[38px] rounded-[4px] border-border bg-secondary px-2.5 text-xs text-foreground"
+              >
+                <SelectValue placeholder="Sin zapatilla" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_SHOE_VALUE}>Sin zapatilla</SelectItem>
+                {shoes.map((sh) => (
+                  <SelectItem key={sh.id} value={sh.id}>
+                    {sh.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+        ) : (
+          <p className="text-[11px] text-muted-foreground">
+            Añade tus zapatillas en Estadísticas → Mis zapatillas para asignarlas aquí.
+          </p>
+        )}
         <div className="form-grid">
           <label>
             Km reales

@@ -86,6 +86,7 @@ export function ActivityDetailDialog({
   onClose,
   shoes,
   assignedShoeId,
+  resolvedShoe,
   onAssignShoe,
   onSaveNotes,
 }: {
@@ -404,34 +405,43 @@ export function ActivityDetailDialog({
           />
         </div>
 
-        {target.isRun && shoes && shoes.length > 0 && onAssignShoe && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background/50 px-3 py-2 text-xs">
-            <div className="flex items-center gap-2">
-              <Footprints className="size-3.5 text-primary" />
-              <span className="text-muted-foreground">Zapatilla:</span>
-              <strong className="text-foreground">
-                {assignedShoeId
-                  ? (shoes.find((s) => s.id === assignedShoeId)?.name ?? "Sin asignar")
-                  : "Sin asignar"}
-              </strong>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] text-muted-foreground">Cambiar:</span>
-              <select
-                value={assignedShoeId ?? ""}
-                onChange={(e) => onAssignShoe(target.key, e.target.value)}
-                className="h-7 rounded border border-border bg-background px-2 text-xs text-foreground"
-              >
-                <option value="">Seleccionar zapatilla</option>
-                {shoes.map((sh) => (
-                  <option key={sh.id} value={sh.id}>
-                    {sh.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
+        {target.isRun &&
+          shoes &&
+          shoes.length > 0 &&
+          onAssignShoe &&
+          (() => {
+            const effectiveShoeId = assignedShoeId ?? resolvedShoe?.id ?? "";
+            const effectiveShoeName = effectiveShoeId
+              ? (shoes.find((s) => s.id === effectiveShoeId)?.name ??
+                resolvedShoe?.name ??
+                "Sin asignar")
+              : "Sin asignar";
+            return (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background/50 px-3 py-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <Footprints className="size-3.5 text-primary" />
+                  <span className="text-muted-foreground">Zapatilla:</span>
+                  <strong className="text-foreground">{effectiveShoeName}</strong>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-muted-foreground">Cambiar:</span>
+                  <select
+                    aria-label="Zapatilla"
+                    value={effectiveShoeId}
+                    onChange={(e) => onAssignShoe(target.key, e.target.value)}
+                    className="h-7 rounded border border-border bg-background px-2 text-xs text-foreground"
+                  >
+                    <option value="">Seleccionar zapatilla</option>
+                    {shoes.map((sh) => (
+                      <option key={sh.id} value={sh.id}>
+                        {sh.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            );
+          })()}
 
         {zoneSum > 0 && (
           <section className="mt-5 rounded-md border border-border bg-background/50 p-3.5">
