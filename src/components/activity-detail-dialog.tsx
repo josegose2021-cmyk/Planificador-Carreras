@@ -24,7 +24,13 @@ import {
 } from "@/components/ui/dialog";
 import { ActivityRouteMap } from "@/components/activity-route-map";
 import { CoachAnalysisCard } from "@/components/coach-analysis-card";
-import { buildSessionCoachPrompt, requestGeminiCoachAnalysis } from "@/lib/gemini-coach";
+import {
+  buildSessionCoachPrompt,
+  createSavedCoachAnalysis,
+  formatSavedCoachSubtitle,
+  requestGeminiCoachAnalysis,
+  type SavedCoachAnalysis,
+} from "@/lib/gemini-coach";
 import {
   duration,
   MAX_SESSION_NOTES_LENGTH,
@@ -89,6 +95,9 @@ export function ActivityDetailDialog({
   resolvedShoe,
   onAssignShoe,
   onSaveNotes,
+  today,
+  savedAnalysis,
+  onSaveAnalysis,
 }: {
   target: DetailTarget | null;
   detail: ActivityDetail | undefined;
@@ -103,10 +112,14 @@ export function ActivityDetailDialog({
   resolvedShoe?: { id: string; name: string };
   onAssignShoe?: (sessionId: string, shoeId: string) => void;
   onSaveNotes?: (key: string, notes: string | undefined) => void;
+  today?: string;
+  savedAnalysis?: SavedCoachAnalysis;
+  onSaveAnalysis?: (entry: SavedCoachAnalysis) => void;
 }) {
   const [coachLoading, setCoachLoading] = useState(false);
   const [coachText, setCoachText] = useState("");
   const [coachError, setCoachError] = useState("");
+  const [coachDismissed, setCoachDismissed] = useState(false);
   const [notesDraft, setNotesDraft] = useState(target?.notes ?? "");
   const [notesSavedNotice, setNotesSavedNotice] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -117,6 +130,7 @@ export function ActivityDetailDialog({
     setCoachLoading(false);
     setCoachText("");
     setCoachError("");
+    setCoachDismissed(false);
   }, [target?.key]);
 
   useEffect(() => {
@@ -156,11 +170,14 @@ export function ActivityDetailDialog({
       ? `${Math.floor(movingSec / km / 60)}:${String(Math.round(movingSec / km) % 60).padStart(2, "0")}`
       : "—";
 
+  const effectiveCoachText = coachText || savedAnalysis?.text || "";
+
   async function runSessionCoachAnalysis() {
     if (!target) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    setCoachDismissed(false);
     setCoachError("");
     setCoachLoading(true);
     try {
@@ -193,7 +210,15 @@ export function ActivityDetailDialog({
         signal: controller.signal,
       });
       if (!controller.signal.aborted) {
-        setCoachText(reply);
+        const entry = createSavedCoachAnalysis({
+          scope: "session",
+          targetId: target.key,
+          referenceDate: target.date,
+          text: reply,
+          today: today || new Date().toISOString().slice(0, 10),
+        });
+        setCoachText(entry.text);
+        onSaveAnalysis?.(entry);
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
@@ -228,7 +253,13 @@ export function ActivityDetailDialog({
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => void runSessionCoachAnalysis()}
+                onClick={() => {
+                  if (coachDismissed && effectiveCoachText && !coachError) {
+                    setCoachDismissed(false);
+                    return;
+                  }
+                  void runSessionCoachAnalysis();
+                }}
                 disabled={coachLoading}
                 className="h-7 gap-1.5 border border-primary/40 bg-primary/15 text-[11px] font-semibold text-primary hover:bg-primary/25"
               >
@@ -237,7 +268,11 @@ export function ActivityDetailDialog({
                 ) : (
                   <Sparkles className="size-3.5" />
                 )}
-                Analizar con IA ✨
+                {coachDismissed && effectiveCoachText
+                  ? "Ver análisis IA ✨"
+                  : effectiveCoachText
+                    ? "Regenerar IA ✨"
+                    : "Analizar con IA ✨"}
               </Button>
               {hasApiKey && target.source === "Garmin" && (
                 <Button
@@ -388,22 +423,28 @@ export function ActivityDetailDialog({
           </div>
         </div>
 
-        <div className="mt-4">
-          <CoachAnalysisCard
-            title="Coach IA · Análisis de la sesión"
-            subtitle={detail?.name || target.title}
-            loading={coachLoading}
-            text={coachText}
-            error={coachError}
-            onRetry={() => void runSessionCoachAnalysis()}
-            onClose={() => {
-              abortRef.current?.abort();
-              setCoachLoading(false);
-              setCoachText("");
-              setCoachError("");
-            }}
-          />
-        </div>
+        {!coachDismissed && (coachLoading || coachError || effectiveCoachText) && (
+          <div className="mt-4">
+            <CoachAnalysisCard
+              title="Coach IA · Análisis de la sesión"
+              subtitle={
+                savedAnalysis && !coachLoading && !coachError
+                  ? `${detail?.name || target.title} · ${formatSavedCoachSubtitle(savedAnalysis)}`
+                  : detail?.name || target.title
+              }
+              loading={coachLoading}
+              text={effectiveCoachText}
+              error={coachError}
+              onRetry={() => void runSessionCoachAnalysis()}
+              onClose={() => {
+                abortRef.current?.abort();
+                setCoachLoading(false);
+                setCoachError("");
+                setCoachDismissed(true);
+              }}
+            />
+          </div>
+        )}
 
         {target.isRun &&
           shoes &&

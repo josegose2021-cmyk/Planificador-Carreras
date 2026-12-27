@@ -1560,7 +1560,8 @@ export interface ActivityInbox {
   pending: Activity[];
 }
 export function activityKey(activity: Activity) {
-  return activity.id ?? `${activity.start_date_local}:${activity.type ?? "Run"}`;
+  const id = activity.id !== undefined && activity.id !== null ? String(activity.id).trim() : "";
+  return id || `${activity.start_date_local}:${activity.type ?? "Run"}`;
 }
 export type CrossCategory = "gym" | "bike" | "other";
 export interface CrossTraining {

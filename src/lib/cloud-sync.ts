@@ -49,6 +49,11 @@ import {
   type TypeOverrides,
   type WeekdayIndex,
 } from "@/lib/training";
+import {
+  sanitizeCoachAnalysisText,
+  type CoachAnalysesMap,
+  type SavedCoachAnalysis,
+} from "@/lib/gemini-coach";
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const SESSION_TYPES: ReadonlySet<SessionType> = new Set(TRAINING_SESSION_TYPES);
@@ -76,6 +81,7 @@ export interface CloudState {
   shoes: Shoe[];
   shoeAssignments: Record<string, string>;
   raceDayStrategy: RaceDayStrategy | null;
+  coachAnalyses?: CoachAnalysesMap;
 }
 
 export function toSafeDocId(rawId: string): string {
@@ -635,6 +641,73 @@ function parseActivityDetailDoc(data: Record<string, unknown>): ActivityDetail {
   };
 }
 
+function sanitizeCoachAnalysis(uid: string, entry: SavedCoachAnalysis) {
+  const cacheKey = entry.cacheKey.trim().slice(0, 160);
+  const targetId = entry.targetId.trim().slice(0, 128);
+  const text = sanitizeCoachAnalysisText(entry.text);
+  if (
+    !cacheKey ||
+    !targetId ||
+    !text ||
+    !isDate(entry.referenceDate) ||
+    !isDate(entry.expiresAt) ||
+    (entry.scope !== "session" && entry.scope !== "week")
+  ) {
+    return null;
+  }
+  const cleanWeek =
+    entry.scope === "week" &&
+    typeof entry.weekNumber === "number" &&
+    Number.isFinite(entry.weekNumber)
+      ? Math.max(1, Math.min(24, Math.round(entry.weekNumber)))
+      : undefined;
+  return {
+    ownerId: uid,
+    cacheKey,
+    scope: entry.scope,
+    targetId,
+    ...(cleanWeek !== undefined ? { weekNumber: cleanWeek } : {}),
+    referenceDate: entry.referenceDate,
+    generatedAt: (entry.generatedAt?.trim() || new Date().toISOString()).slice(0, 40),
+    expiresAt: entry.expiresAt,
+    text,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function parseCoachAnalysisDoc(data: Record<string, unknown>): SavedCoachAnalysis | null {
+  const cacheKey = typeof data["cacheKey"] === "string" ? data["cacheKey"].trim() : "";
+  const scope = data["scope"] === "week" || data["scope"] === "session" ? data["scope"] : null;
+  const targetId = typeof data["targetId"] === "string" ? data["targetId"].trim() : "";
+  const referenceDate =
+    typeof data["referenceDate"] === "string" && isDate(data["referenceDate"])
+      ? data["referenceDate"]
+      : "";
+  const expiresAt =
+    typeof data["expiresAt"] === "string" && isDate(data["expiresAt"]) ? data["expiresAt"] : "";
+  const generatedAt = typeof data["generatedAt"] === "string" ? data["generatedAt"].trim() : "";
+  const text = sanitizeCoachAnalysisText(data["text"]);
+  if (!cacheKey || !scope || !targetId || !referenceDate || !expiresAt || !text) {
+    return null;
+  }
+  const weekNumber =
+    scope === "week" &&
+    typeof data["weekNumber"] === "number" &&
+    Number.isFinite(data["weekNumber"])
+      ? Math.max(1, Math.min(24, Math.round(data["weekNumber"])))
+      : undefined;
+  return {
+    cacheKey,
+    scope,
+    targetId,
+    ...(weekNumber !== undefined ? { weekNumber } : {}),
+    referenceDate,
+    generatedAt: generatedAt || new Date().toISOString(),
+    expiresAt,
+    text,
+  };
+}
+
 export async function ensureUserProfile(user: User): Promise<void> {
   const path = `users/${user.uid}`;
   const ref = doc(db, "users", user.uid);
@@ -686,6 +759,7 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
   const shoesPath = `users/${uid}/shoes`;
   const shoeAssignmentsPath = `users/${uid}/shoeAssignments`;
   const raceDayStrategyPath = `users/${uid}/raceDayStrategies/current`;
+  const coachAnalysesPath = `users/${uid}/coachAnalyses`;
 
   const [
     runnerProfileSnap,
@@ -702,6 +776,7 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     shoesSnap,
     shoeAssignmentsSnap,
     raceDayStrategySnap,
+    coachAnalysesSnap,
   ] = await Promise.all([
     getDoc(doc(db, runnerProfilePath)).catch((err) =>
       handleFirestoreError(err, OperationType.GET, runnerProfilePath),
@@ -745,6 +820,9 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     getDoc(doc(db, raceDayStrategyPath)).catch((err) =>
       handleFirestoreError(err, OperationType.GET, raceDayStrategyPath),
     ),
+    getDocs(
+      query(collection(db, coachAnalysesPath), where("ownerId", "==", uid), limit(250)),
+    ).catch((err) => handleFirestoreError(err, OperationType.LIST, coachAnalysesPath)),
   ]);
 
   const results: Results = {};
@@ -857,6 +935,12 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     ? parseRaceDayStrategyDoc(raceDayStrategySnap.data())
     : null;
 
+  const coachAnalyses: CoachAnalysesMap = {};
+  for (const d of coachAnalysesSnap.docs) {
+    const parsed = parseCoachAnalysisDoc(d.data());
+    if (parsed) coachAnalyses[parsed.cacheKey] = parsed;
+  }
+
   return {
     runnerProfile,
     results,
@@ -872,6 +956,7 @@ export async function loadCloudState(uid: string): Promise<CloudState> {
     shoes,
     shoeAssignments,
     raceDayStrategy,
+    coachAnalyses,
   };
 }
 
@@ -892,6 +977,7 @@ export function subscribeCloudState(
     onShoes: (shoes: Shoe[]) => void;
     onShoeAssignments: (assignments: Record<string, string>) => void;
     onRaceDayStrategy?: (strategy: RaceDayStrategy) => void;
+    onCoachAnalyses?: (analyses: CoachAnalysesMap) => void;
   },
   onError: (err: unknown) => void,
 ): Unsubscribe {
@@ -1225,6 +1311,28 @@ export function subscribeCloudState(
     ),
   );
 
+  const coachAnalysesPath = `users/${uid}/coachAnalyses`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, coachAnalysesPath), where("ownerId", "==", uid), limit(250)),
+      (snap) => {
+        const next: CoachAnalysesMap = {};
+        for (const d of snap.docs) {
+          const parsed = parseCoachAnalysisDoc(d.data());
+          if (parsed) next[parsed.cacheKey] = parsed;
+        }
+        callbacks.onCoachAnalyses?.(next);
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.LIST, coachAnalysesPath);
+        } catch (wrapped) {
+          onError(wrapped);
+        }
+      },
+    ),
+  );
+
   return () => {
     for (const unsub of unsubs) unsub();
   };
@@ -1248,6 +1356,7 @@ export async function seedMissingLocalStateToCloud(
     shoes: Shoe[];
     shoeAssignments: Record<string, string>;
     raceDayStrategy?: RaceDayStrategy | null;
+    coachAnalyses?: CoachAnalysesMap;
   },
 ): Promise<number> {
   const ops: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
@@ -1407,6 +1516,18 @@ export async function seedMissingLocalStateToCloud(
         ref: doc(db, "users", uid, "activityDetails", toSafeDocId(detailKey)),
         data: sanitizeActivityDetail(uid, detailKey, detail),
       });
+    }
+  }
+
+  for (const [cacheKey, entry] of Object.entries(local.coachAnalyses ?? {})) {
+    if (!(cloud.coachAnalyses ?? {})[cacheKey]) {
+      const payload = sanitizeCoachAnalysis(uid, entry);
+      if (payload) {
+        ops.push({
+          ref: doc(db, "users", uid, "coachAnalyses", toSafeDocId(cacheKey)),
+          data: payload,
+        });
+      }
     }
   }
 
@@ -1761,6 +1882,18 @@ export async function saveRaceDayStrategyToCloud(uid: string, strategy: RaceDayS
   }
 }
 
+export async function saveCoachAnalysisToCloud(uid: string, entry: SavedCoachAnalysis) {
+  const payload = sanitizeCoachAnalysis(uid, entry);
+  if (!payload) return;
+  const safeId = toSafeDocId(entry.cacheKey);
+  const path = `users/${uid}/coachAnalyses/${safeId}`;
+  try {
+    await setDoc(doc(db, path), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function clearUserProgressInCloud(uid: string) {
   const subcollections = [
     "sessionResults",
@@ -1774,6 +1907,7 @@ export async function clearUserProgressInCloud(uid: string) {
     "activityDetails",
     "shoes",
     "shoeAssignments",
+    "coachAnalyses",
   ] as const;
 
   try {

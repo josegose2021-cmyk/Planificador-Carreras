@@ -327,6 +327,27 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCoachAnalysis(data) {
+      return data.keys().hasAll([
+          'ownerId', 'cacheKey', 'scope', 'targetId', 'referenceDate',
+          'generatedAt', 'expiresAt', 'text', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'cacheKey', 'scope', 'targetId', 'weekNumber', 'referenceDate',
+          'generatedAt', 'expiresAt', 'text', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
+        data.cacheKey is string && data.cacheKey.size() >= 1 && data.cacheKey.size() <= 160 &&
+        data.scope in ['session', 'week'] &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        (!('weekNumber' in data) || (data.weekNumber is number && data.weekNumber >= 1 && data.weekNumber <= 24)) &&
+        isIsoDate(data.referenceDate) &&
+        data.generatedAt is string && data.generatedAt.size() >= 1 && data.generatedAt.size() <= 40 &&
+        isIsoDate(data.expiresAt) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 12000 &&
+        data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -667,6 +688,30 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'targetTime', 'strategy', 'gels', 'carbsPerGel', 'carbsPerHourTarget', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+      }
+
+      match /coachAnalyses/{docId} {
+        allow get: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
+        allow list: if isSignedIn() && isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidCoachAnalysis(incoming()) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isSignedIn() &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidId(docId) &&
+          isValidCoachAnalysis(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().cacheKey == existing().cacheKey &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'scope', 'targetId', 'weekNumber', 'referenceDate', 'generatedAt', 'expiresAt', 'text', 'updatedAt'
           ]);
         allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
       }

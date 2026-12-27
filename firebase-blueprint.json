@@ -762,6 +762,74 @@
         }
       },
       "required": ["ownerId", "strategyId", "targetTime", "strategy", "gels", "updatedAt"]
+    },
+    "CoachAnalysisDoc": {
+      "title": "CoachAnalysisDoc",
+      "description": "Persisted Gemini AI coach analysis for a training week or workout session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "cacheKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["session", "week"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "weekNumber": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "referenceDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "generatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "expiresAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "cacheKey",
+        "scope",
+        "targetId",
+        "referenceDate",
+        "generatedAt",
+        "expiresAt",
+        "text",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -854,6 +922,12 @@
         "$ref": "#/entities/RaceDayStrategyDoc"
       },
       "description": "Persisted race day pacing and gel nutrition strategy."
+    },
+    "/users/{userId}/coachAnalyses/{docId}": {
+      "schema": {
+        "$ref": "#/entities/CoachAnalysisDoc"
+      },
+      "description": "Persisted AI coach analyses for training weeks and completed workouts."
     }
   }
 }

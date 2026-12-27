@@ -480,3 +480,170 @@ export async function requestGeminiCoachAnalysis(params: {
 
   return text;
 }
+
+export const COACH_ANALYSES_STORAGE_KEY = "sub4-coach-analyses";
+export const MAX_COACH_ANALYSIS_TEXT_LENGTH = 12000;
+
+export type CoachAnalysisScope = "session" | "week";
+
+export interface SavedCoachAnalysis {
+  cacheKey: string;
+  scope: CoachAnalysisScope;
+  targetId: string;
+  weekNumber?: number;
+  referenceDate: string;
+  generatedAt: string;
+  expiresAt: string;
+  text: string;
+}
+
+export type CoachAnalysesMap = Record<string, SavedCoachAnalysis>;
+
+export function weeklyCoachCacheKey(week: number): string {
+  const cleanWeek = Math.max(1, Math.min(24, Math.round(week) || 1));
+  return `week:${cleanWeek}`;
+}
+
+export function sessionCoachCacheKey(targetKey: string): string {
+  return `session:${targetKey.trim().slice(0, 140)}`;
+}
+
+export function computeCoachAnalysisExpiresAt(referenceDate: string, today: string): string {
+  const cleanToday = isDate(today) ? today : new Date().toISOString().slice(0, 10);
+  const cleanRef = isDate(referenceDate) ? referenceDate : cleanToday;
+  const refWeekDays = weekDays(cleanRef);
+  const refWeekSunday = refWeekDays[6] ?? cleanRef;
+  const endOfNextWeek = addDays(refWeekSunday, 7);
+  const minFourteenDays = addDays(cleanToday, 14);
+  return endOfNextWeek > minFourteenDays ? endOfNextWeek : minFourteenDays;
+}
+
+export function sanitizeCoachAnalysisText(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw.trim().slice(0, MAX_COACH_ANALYSIS_TEXT_LENGTH);
+}
+
+export function createSavedCoachAnalysis(params: {
+  scope: CoachAnalysisScope;
+  targetId: string;
+  weekNumber?: number;
+  referenceDate: string;
+  text: string;
+  today: string;
+  generatedAt?: string;
+}): SavedCoachAnalysis {
+  const cleanTargetId = params.targetId.trim().slice(0, 128);
+  const cacheKey =
+    params.scope === "week"
+      ? weeklyCoachCacheKey(params.weekNumber ?? Number(cleanTargetId))
+      : sessionCoachCacheKey(cleanTargetId);
+  const cleanRef = isDate(params.referenceDate)
+    ? params.referenceDate
+    : isDate(params.today)
+      ? params.today
+      : new Date().toISOString().slice(0, 10);
+  const cleanToday = isDate(params.today) ? params.today : new Date().toISOString().slice(0, 10);
+  const expiresAt = computeCoachAnalysisExpiresAt(cleanRef, cleanToday);
+  const cleanText = sanitizeCoachAnalysisText(params.text);
+  const cleanWeek =
+    params.scope === "week"
+      ? Math.max(1, Math.min(24, Math.round(params.weekNumber ?? Number(cleanTargetId)) || 1))
+      : undefined;
+
+  return {
+    cacheKey,
+    scope: params.scope,
+    targetId: cleanTargetId,
+    ...(cleanWeek !== undefined ? { weekNumber: cleanWeek } : {}),
+    referenceDate: cleanRef,
+    generatedAt: (params.generatedAt?.trim() || new Date().toISOString()).slice(0, 40),
+    expiresAt,
+    text: cleanText,
+  };
+}
+
+export function isCoachAnalysisActive(
+  entry: SavedCoachAnalysis | undefined,
+  today: string,
+): entry is SavedCoachAnalysis {
+  if (!entry || !entry.text.trim()) return false;
+  if (!isDate(today) || !isDate(entry.expiresAt)) return true;
+  return today <= entry.expiresAt;
+}
+
+export function pruneExpiredCoachAnalyses(
+  entries: CoachAnalysesMap,
+  today: string,
+): CoachAnalysesMap {
+  const next: CoachAnalysesMap = {};
+  for (const [k, entry] of Object.entries(entries)) {
+    if (isCoachAnalysisActive(entry, today)) {
+      next[entry.cacheKey || k] = entry;
+    }
+  }
+  return next;
+}
+
+export function parseStoredCoachAnalyses(raw: unknown, today: string): CoachAnalysesMap {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const next: CoachAnalysesMap = {};
+  for (const [rawKey, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+    const obj = val as Record<string, unknown>;
+    const scope = obj["scope"] === "week" || obj["scope"] === "session" ? obj["scope"] : null;
+    const targetId = typeof obj["targetId"] === "string" ? obj["targetId"].trim() : "";
+    const text = sanitizeCoachAnalysisText(obj["text"]);
+    const referenceDate =
+      typeof obj["referenceDate"] === "string" && isDate(obj["referenceDate"])
+        ? obj["referenceDate"]
+        : "";
+    const expiresAt =
+      typeof obj["expiresAt"] === "string" && isDate(obj["expiresAt"]) ? obj["expiresAt"] : "";
+    const generatedAt = typeof obj["generatedAt"] === "string" ? obj["generatedAt"].trim() : "";
+    if (!scope || !targetId || !text || !referenceDate || !expiresAt) continue;
+    const cacheKey =
+      typeof obj["cacheKey"] === "string" && obj["cacheKey"].trim()
+        ? obj["cacheKey"].trim().slice(0, 160)
+        : rawKey.slice(0, 160);
+    const weekNumber =
+      scope === "week" &&
+      typeof obj["weekNumber"] === "number" &&
+      Number.isFinite(obj["weekNumber"])
+        ? Math.max(1, Math.min(24, Math.round(obj["weekNumber"])))
+        : undefined;
+    const entry: SavedCoachAnalysis = {
+      cacheKey,
+      scope,
+      targetId: targetId.slice(0, 128),
+      ...(weekNumber !== undefined ? { weekNumber } : {}),
+      referenceDate,
+      generatedAt: (generatedAt || new Date().toISOString()).slice(0, 40),
+      expiresAt,
+      text,
+    };
+    if (isCoachAnalysisActive(entry, today)) {
+      next[entry.cacheKey] = entry;
+    }
+  }
+  return next;
+}
+
+export function formatSavedCoachSubtitle(entry: SavedCoachAnalysis): string {
+  const genDate = entry.generatedAt.slice(0, 10);
+  const genLabel = isDate(genDate)
+    ? new Date(`${genDate}T12:00:00`).toLocaleDateString("es", {
+        day: "numeric",
+        month: "short",
+      })
+    : "";
+  const expLabel = isDate(entry.expiresAt)
+    ? new Date(`${entry.expiresAt}T12:00:00`).toLocaleDateString("es", {
+        day: "numeric",
+        month: "short",
+      })
+    : "";
+  if (genLabel && expLabel) {
+    return `Guardado el ${genLabel} · vigente hasta ${expLabel}`;
+  }
+  return expLabel ? `Vigente hasta ${expLabel}` : "Análisis guardado";
+}

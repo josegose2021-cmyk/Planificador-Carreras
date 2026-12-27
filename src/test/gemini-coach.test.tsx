@@ -2,14 +2,22 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActivityDetailDialog } from "@/components/activity-detail-dialog";
 import {
+  COACH_ANALYSES_STORAGE_KEY,
   buildGlobalPlanCoachPrompt,
   buildSessionCoachPrompt,
   buildWeeklyCoachPrompt,
+  computeCoachAnalysisExpiresAt,
+  createSavedCoachAnalysis,
   GEMINI_ANALYZE_ENDPOINT,
+  parseStoredCoachAnalyses,
+  pruneExpiredCoachAnalyses,
   requestGeminiCoachAnalysis,
+  sessionCoachCacheKey,
+  weeklyCoachCacheKey,
 } from "@/lib/gemini-coach";
 import { GEMINI_SERVER_MODEL, handleGeminiAnalyzeRequest } from "@/lib/gemini-server";
 import {
+  currentWeek,
   DEFAULT_SUB4_PROFILE,
   milestones,
   plan,
@@ -546,4 +554,215 @@ describe("Coach IA en servidor (@google/genai)", () => {
     };
     expect(weeklyBody.prompt).toContain("Dormí poco pero el pulso respondió muy estable");
   }, 15000);
+
+  it("calcula la retención para mantener las respuestas al menos esa semana y la semana siguiente", () => {
+    // Semana del lunes 2026-11-30 al domingo 2026-12-06 -> domingo de la semana siguiente: 2026-12-13
+    // Generado el 2026-12-01 -> mínimo 14 días = 2026-12-15 (cubre toda esa semana y la siguiente)
+    expect(computeCoachAnalysisExpiresAt("2026-12-01", "2026-12-01")).toBe("2026-12-15");
+    // Generado el miércoles 2026-12-02 para una semana futura (2026-12-21..2026-12-27) -> fin semana siguiente 2027-01-03
+    expect(computeCoachAnalysisExpiresAt("2026-12-21", "2026-12-02")).toBe("2027-01-03");
+
+    const weekEntry = createSavedCoachAnalysis({
+      scope: "week",
+      targetId: "1",
+      weekNumber: 1,
+      referenceDate: "2026-11-30",
+      text: "Balance semanal guardado",
+      today: "2026-12-01",
+    });
+    const oldSessionEntry = createSavedCoachAnalysis({
+      scope: "session",
+      targetId: "w0-old",
+      referenceDate: "2026-11-01",
+      text: "Análisis antiguo caducado",
+      today: "2026-11-02",
+    });
+
+    const parsedToday = parseStoredCoachAnalyses(
+      {
+        [weekEntry.cacheKey]: weekEntry,
+        [oldSessionEntry.cacheKey]: oldSessionEntry,
+      },
+      "2026-12-10",
+    );
+    expect(Object.keys(parsedToday)).toEqual([weeklyCoachCacheKey(1)]);
+
+    const prunedNextWeek = pruneExpiredCoachAnalyses(parsedToday, "2026-12-13");
+    expect(prunedNextWeek[weeklyCoachCacheKey(1)]?.text).toBe("Balance semanal guardado");
+
+    const prunedAfterWindow = pruneExpiredCoachAnalyses(parsedToday, "2026-12-16");
+    expect(Object.keys(prunedAfterWindow)).toHaveLength(0);
+  });
+
+  it("conserva el análisis semanal guardado al recargar sin volver a llamar a la IA y permite cerrarlo, reabrirlo y regenerarlo", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          text: "- **Balance guardado:** Buena carga aeróbica esta semana.",
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          text: "- **Balance regenerado:** Nuevo enfoque para la tirada larga.",
+        }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    localStorage.setItem(
+      "sub4-profile",
+      JSON.stringify({ ...DEFAULT_SUB4_PROFILE, name: "Lucía", startDate: START }),
+    );
+    const Dashboard = IndexRoute.options.component!;
+    const firstRender = render(<Dashboard />);
+
+    fireEvent.click(screen.getByTestId("weekly-coach-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("weekly-coach-container")).toHaveTextContent(
+        "Buena carga aeróbica esta semana.",
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const now = new Date();
+    const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const expectedWeek = currentWeek(localToday, START, DEFAULT_SUB4_PROFILE.totalWeeks);
+    const savedMap = JSON.parse(localStorage.getItem(COACH_ANALYSES_STORAGE_KEY) || "{}");
+    expect(savedMap[weeklyCoachCacheKey(expectedWeek)]?.text).toContain(
+      "Buena carga aeróbica esta semana.",
+    );
+
+    firstRender.unmount();
+
+    // Al volver a abrir la página, el análisis guardado aparece directamente sin llamar a la API
+    render(<Dashboard />);
+    expect(screen.getByTestId("weekly-coach-container")).toHaveTextContent(
+      "Buena carga aeróbica esta semana.",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("weekly-coach-btn")).toHaveTextContent(/Regenerar IA/i);
+
+    // Cerrar no borra el guardado; permite volver a verlo sin llamar a la API
+    fireEvent.click(screen.getByRole("button", { name: /Cerrar análisis IA/i }));
+    expect(screen.queryByTestId("weekly-coach-container")).not.toBeInTheDocument();
+    expect(screen.getByTestId("weekly-coach-btn")).toHaveTextContent(/Ver análisis IA/i);
+
+    fireEvent.click(screen.getByTestId("weekly-coach-btn"));
+    expect(screen.getByTestId("weekly-coach-container")).toHaveTextContent(
+      "Buena carga aeróbica esta semana.",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Solo al pulsar explícitamente Regenerar vuelve a llamar a la API
+    fireEvent.click(screen.getByTestId("weekly-coach-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("weekly-coach-container")).toHaveTextContent(
+        "Nuevo enfoque para la tirada larga.",
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  }, 15000);
+
+  it("muestra el análisis guardado de un entrenamiento al reabrir su detalle sin regenerarlo hasta que se solicite", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          text: "- **1. Cumplimiento:** Rodaje sólido guardado.",
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          text: "- **1. Cumplimiento:** Lectura regenerada del entrenamiento.",
+        }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { activityDetails } = buildSampleCoachData();
+    const w1Long = plan.find((s) => s.week === 1 && s.type === "Tirada Larga")!;
+
+    let persistedEntry = createSavedCoachAnalysis({
+      scope: "session",
+      targetId: w1Long.id,
+      referenceDate: w1Long.date,
+      text: "- **1. Cumplimiento:** Previo",
+      today: "2026-12-06",
+    });
+
+    const target = {
+      key: w1Long.id,
+      title: `${w1Long.type} · ${w1Long.goal}`,
+      subtitle: "Semana 1",
+      date: w1Long.date,
+      isRun: true,
+      sessionType: w1Long.type,
+      plannedGoal: w1Long.goal,
+      plannedKm: w1Long.km,
+      fallbackKm: 18.2,
+      fallbackSeconds: 6300,
+      fallbackHr: 142,
+      source: "Garmin" as const,
+    };
+
+    const onSaveAnalysis = vi.fn((entry) => {
+      persistedEntry = entry;
+    });
+
+    const first = render(
+      <ActivityDetailDialog
+        target={target}
+        detail={activityDetails[w1Long.id]}
+        loading={false}
+        error=""
+        hasApiKey={true}
+        thresholdHr={172}
+        today="2026-12-06"
+        onSaveAnalysis={onSaveAnalysis}
+        onRefresh={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Analizar con IA/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("coach-analysis-card")).toHaveTextContent(
+        "Rodaje sólido guardado.",
+      );
+    });
+    expect(onSaveAnalysis).toHaveBeenCalledTimes(1);
+    expect(persistedEntry.cacheKey).toBe(sessionCoachCacheKey(w1Long.id));
+    first.unmount();
+
+    // Al reabrir con savedAnalysis no se vuelve a llamar a la API
+    render(
+      <ActivityDetailDialog
+        target={target}
+        detail={activityDetails[w1Long.id]}
+        loading={false}
+        error=""
+        hasApiKey={true}
+        thresholdHr={172}
+        today="2026-12-07"
+        savedAnalysis={persistedEntry}
+        onSaveAnalysis={onSaveAnalysis}
+        onRefresh={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("coach-analysis-card")).toHaveTextContent("Rodaje sólido guardado.");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /Regenerar IA/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("coach-analysis-card")).toHaveTextContent(
+        "Lectura regenerada del entrenamiento.",
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

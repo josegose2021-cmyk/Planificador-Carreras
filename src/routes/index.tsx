@@ -64,9 +64,18 @@ import {
   SeasonalDetailsItem,
 } from "@/components/seasonal-banner";
 import {
+  COACH_ANALYSES_STORAGE_KEY,
   buildGlobalPlanCoachPrompt,
   buildWeeklyCoachPrompt,
+  createSavedCoachAnalysis,
+  formatSavedCoachSubtitle,
+  parseStoredCoachAnalyses,
+  pruneExpiredCoachAnalyses,
   requestGeminiCoachAnalysis,
+  sessionCoachCacheKey,
+  weeklyCoachCacheKey,
+  type CoachAnalysesMap,
+  type SavedCoachAnalysis,
 } from "@/lib/gemini-coach";
 import { isLegacyDefaultShoes, resolveShoeForSession, type Shoe } from "@/lib/shoes";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
@@ -87,6 +96,7 @@ import {
   loadCloudState,
   saveActivityAssignmentToCloud,
   saveActivityDetailToCloud,
+  saveCoachAnalysisToCloud,
   saveCrossTrainingToCloud,
   saveExtraSessionToCloud,
   savePrivateSettingsToCloud,
@@ -251,6 +261,7 @@ const USER_STORAGE_KEYS = [
   "sub4-shoes",
   "sub4-shoe-assignments",
   "sub4-race-day-strategy",
+  COACH_ANALYSES_STORAGE_KEY,
   "sub4-jose-plan",
   "sub4-cloud-uid",
 ] as const;
@@ -304,6 +315,8 @@ function Index() {
   const [raceDayStrategy, setRaceDayStrategy] = useState<RaceDayStrategy | null>(null);
   const [raceDayOpen, setRaceDayOpen] = useState(false);
   const [cachedJosePlan, setCachedJosePlan] = useState(false);
+  const [coachAnalyses, setCoachAnalyses] = useState<CoachAnalysesMap>({});
+  const [dismissedWeekCoach, setDismissedWeekCoach] = useState<Record<number, boolean>>({});
   const [weekCoachState, setWeekCoachState] = useState({
     open: false,
     week: 1,
@@ -337,6 +350,9 @@ function Index() {
     setShoes([]);
     setShoeAssignments({});
     setRaceDayStrategy(null);
+    setCoachAnalyses({});
+    setDismissedWeekCoach({});
+    setWeekCoachState({ open: false, week: 1, loading: false, text: "", error: "" });
     setCachedJosePlan(false);
     setSelected(currentWeek(getTodayString()));
     setFilter("Todas");
@@ -500,6 +516,7 @@ function Index() {
     shoes,
     shoeAssignments,
     raceDayStrategy,
+    coachAnalyses,
   });
   localSnapshotRef.current = {
     today,
@@ -518,6 +535,7 @@ function Index() {
     shoes,
     shoeAssignments,
     raceDayStrategy,
+    coachAnalyses,
   };
   if (fatalCloudError) throw fatalCloudError;
   useEffect(() => {
@@ -718,6 +736,21 @@ function Index() {
           // ignore
         }
       }
+      const savedCoachAnalyses = localStorage.getItem(COACH_ANALYSES_STORAGE_KEY);
+      if (savedCoachAnalyses) {
+        try {
+          const parsed = JSON.parse(savedCoachAnalyses);
+          const active = parseStoredCoachAnalyses(parsed, day);
+          setCoachAnalyses(active);
+          if (Object.keys(active).length === 0) {
+            localStorage.removeItem(COACH_ANALYSES_STORAGE_KEY);
+          } else {
+            localStorage.setItem(COACH_ANALYSES_STORAGE_KEY, JSON.stringify(active));
+          }
+        } catch {
+          // ignore
+        }
+      }
     } catch {
       setNotice("No se pudieron recuperar los datos guardados.");
     }
@@ -773,6 +806,7 @@ function Index() {
           shoes: [],
           shoeAssignments: {},
           raceDayStrategy: null,
+          coachAnalyses: {},
         };
         const uploaded = await seedMissingLocalStateToCloud(
           uid,
@@ -798,6 +832,7 @@ function Index() {
                 shoes: snap.profile ? snap.shoes : [],
                 shoeAssignments: snap.profile ? snap.shoeAssignments : {},
                 raceDayStrategy: snap.raceDayStrategy,
+                coachAnalyses: snap.coachAnalyses,
               },
         );
         if (cancelled) return;
@@ -886,15 +921,44 @@ function Index() {
             return [...byId.values()];
           });
         }
-        if (cloud.extras.length > 0 || Object.keys(cloud.assignments).length > 0) {
+        if (
+          cloud.extras.length > 0 ||
+          Object.keys(cloud.assignments).length > 0 ||
+          switchedAccount
+        ) {
           setInbox((old) => {
-            const extrasById = new Map(old.extras.map((e) => [e.id, e]));
+            const baseExtras = switchedAccount ? [] : old.extras;
+            const extrasById = new Map(baseExtras.map((e) => [e.id, e]));
             for (const e of cloud.extras) extrasById.set(e.id, e);
-            return {
-              ...old,
+            const nextAssignments = switchedAccount
+              ? { ...cloud.assignments }
+              : { ...old.assignments, ...cloud.assignments };
+            const assignedKeys = new Set(Object.keys(nextAssignments));
+            const nextPending = switchedAccount
+              ? []
+              : old.pending.filter((act) => !assignedKeys.has(activityKey(act)));
+            const nextInbox = {
               extras: [...extrasById.values()],
-              assignments: { ...old.assignments, ...cloud.assignments },
+              assignments: nextAssignments,
+              pending: nextPending,
             };
+            localSnapshotRef.current = { ...localSnapshotRef.current, inbox: nextInbox };
+            return nextInbox;
+          });
+        }
+        if (Object.keys(cloud.coachAnalyses ?? {}).length > 0 || switchedAccount) {
+          setCoachAnalyses((old) => {
+            const merged = switchedAccount
+              ? { ...(cloud.coachAnalyses ?? {}) }
+              : { ...old, ...(cloud.coachAnalyses ?? {}) };
+            const pruned = pruneExpiredCoachAnalyses(merged, localSnapshotRef.current.today);
+            localSnapshotRef.current = { ...localSnapshotRef.current, coachAnalyses: pruned };
+            try {
+              localStorage.setItem(COACH_ANALYSES_STORAGE_KEY, JSON.stringify(pruned));
+            } catch {
+              // ignore
+            }
+            return pruned;
           });
         }
         if (cloud.settings) {
@@ -933,9 +997,26 @@ function Index() {
             onPlanOverrides: (nextPlanOverrides) => setPlanOverrides(nextPlanOverrides),
             onGarminRunTypes: (nextGarminTypes) => setGarminRunTypes(nextGarminTypes),
             onCrossTrainings: (nextCross) => setCrossTraining(nextCross),
-            onExtras: (nextExtras) => setInbox((old) => ({ ...old, extras: nextExtras })),
+            onExtras: (nextExtras) =>
+              setInbox((old) => {
+                const extrasById = new Map(old.extras.map((e) => [e.id, e]));
+                for (const e of nextExtras) extrasById.set(e.id, e);
+                const nextInbox = { ...old, extras: [...extrasById.values()] };
+                localSnapshotRef.current = { ...localSnapshotRef.current, inbox: nextInbox };
+                return nextInbox;
+              }),
             onAssignments: (nextAssignments) =>
-              setInbox((old) => ({ ...old, assignments: nextAssignments })),
+              setInbox((old) => {
+                const mergedAssignments = { ...old.assignments, ...nextAssignments };
+                const assignedKeys = new Set(Object.keys(mergedAssignments));
+                const nextInbox = {
+                  ...old,
+                  assignments: mergedAssignments,
+                  pending: old.pending.filter((act) => !assignedKeys.has(activityKey(act))),
+                };
+                localSnapshotRef.current = { ...localSnapshotRef.current, inbox: nextInbox };
+                return nextInbox;
+              }),
             onActivityDetails: (nextDetails) =>
               setActivityDetails((old) => mergeActivityDetails(old, nextDetails)),
             onShoes: (nextShoes) => {
@@ -962,6 +1043,15 @@ function Index() {
                 // ignore
               }
             },
+            onCoachAnalyses: (nextAnalyses) =>
+              setCoachAnalyses((old) => {
+                const pruned = pruneExpiredCoachAnalyses(
+                  { ...old, ...nextAnalyses },
+                  localSnapshotRef.current.today,
+                );
+                localSnapshotRef.current = { ...localSnapshotRef.current, coachAnalyses: pruned };
+                return pruned;
+              }),
             onSettings: (settings) => {
               if (settings.athleteId) {
                 setAthlete(settings.athleteId);
@@ -1059,6 +1149,37 @@ function Index() {
       setNotice("El navegador no permite guardar los detalles de actividades.");
     }
   }, [activityDetails, ready]);
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      localStorage.setItem(COACH_ANALYSES_STORAGE_KEY, JSON.stringify(coachAnalyses));
+    } catch {
+      // ignore storage errors for cached AI responses
+    }
+  }, [coachAnalyses, ready]);
+  const persistCoachAnalysis = useCallback(
+    (entry: SavedCoachAnalysis) => {
+      setCoachAnalyses((old) => {
+        const next = pruneExpiredCoachAnalyses(
+          { ...old, [entry.cacheKey]: entry },
+          localSnapshotRef.current.today,
+        );
+        localSnapshotRef.current = { ...localSnapshotRef.current, coachAnalyses: next };
+        try {
+          localStorage.setItem(COACH_ANALYSES_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      if (user?.uid && user.emailVerified) {
+        void saveCoachAnalysisToCloud(user.uid, entry).catch((err) => {
+          setFatalCloudError(err instanceof Error ? err : new Error(String(err)));
+        });
+      }
+    },
+    [user?.uid, user?.emailVerified],
+  );
   const activeProfile = profile ?? DEFAULT_SUB4_PROFILE;
   const isJosePlan = user?.email ? user.email.toLowerCase() === JOSE_ACCOUNT_EMAIL : cachedJosePlan;
   const planVariant = isJosePlan ? ("jose-2027" as const) : undefined;
@@ -1123,6 +1244,10 @@ function Index() {
   );
   const plannedById = useMemo(() => new Map(activePlan.map((s) => [s.id, s])), [activePlan]);
   const actualWeek = currentWeek(today, startDate, totalWeeks);
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const dateBoundsRef = useRef({ startDate, raceDate, totalWeeks });
+  dateBoundsRef.current = { startDate, raceDate, totalWeeks };
   const completed = sessions.filter((s) => results[s.id]?.completed);
   const total = completed.reduce((a, s) => a + (results[s.id]?.km ?? 0), 0);
   const totalPlanned = sessions.reduce((a, s) => a + s.km, 0);
@@ -1149,7 +1274,9 @@ function Index() {
   );
   async function sync(manual = false) {
     if (syncLock.current || reviewing) return;
-    if (!athlete.trim() || !key.trim()) {
+    const initSnap = localSnapshotRef.current;
+    const initBounds = dateBoundsRef.current;
+    if (!initSnap.athlete.trim() || !initSnap.key.trim()) {
       setConfig(true);
       return;
     }
@@ -1158,8 +1285,8 @@ function Index() {
     setNotice("");
     try {
       const response = await fetch(
-        `https://intervals.icu/api/v1/athlete/${encodeURIComponent(athlete.trim())}/activities?oldest=${startDate}`,
-        { headers: { Authorization: `Basic ${btoa(`API_KEY:${key.trim()}`)}` } },
+        `https://intervals.icu/api/v1/athlete/${encodeURIComponent(initSnap.athlete.trim())}/activities?oldest=${initBounds.startDate}`,
+        { headers: { Authorization: `Basic ${btoa(`API_KEY:${initSnap.key.trim()}`)}` } },
       );
       if (!response.ok)
         throw new Error(
@@ -1174,22 +1301,27 @@ function Index() {
         (a): a is GarminActivity =>
           typeof a === "object" && a !== null && typeof a.start_date_local === "string",
       );
+      const snap = localSnapshotRef.current;
+      const latestSessions = sessionsRef.current;
+      const bounds = dateBoundsRef.current;
       const { matched, pending, assignments } = reconcileActivities(
         validActivities,
-        sessions,
-        inbox.assignments,
-        startDate,
-        raceDate,
+        latestSessions,
+        snap.inbox.assignments,
+        bounds.startDate,
+        bounds.raceDate,
       );
-      const syncedCrossTraining = mergeCrossTraining(crossTraining, validActivities);
-      const nextResults = mergeSynced(results, matched);
+      const existingAssignmentKeys = new Set(Object.keys(snap.inbox.assignments));
+      const unresolvedPending = pending.filter((a) => !existingAssignmentKeys.has(activityKey(a)));
+      const syncedCrossTraining = mergeCrossTraining(snap.crossTraining, validActivities);
+      const nextResults = mergeSynced(snap.results, matched);
       const extractedDetails: ActivityDetails = {};
       for (const act of validActivities) {
         const aKey = activityKey(act);
         if (isRunningType(act.type)) {
           const sessionId = assignments[aKey];
           if (sessionId && nextResults[sessionId]?.source === "Garmin") {
-            const detail = extractActivityDetail(act, activityDetails[sessionId]);
+            const detail = extractActivityDetail(act, snap.activityDetails[sessionId]);
             const prev = extractedDetails[sessionId];
             if (!prev) {
               extractedDetails[sessionId] = detail;
@@ -1230,19 +1362,28 @@ function Index() {
         } else if (crossCategory(act.type)) {
           const crossId = `cross-${aKey}`;
           if (syncedCrossTraining.some((c) => c.id === crossId && c.source === "Garmin")) {
-            extractedDetails[crossId] = extractActivityDetail(act, activityDetails[crossId]);
+            extractedDetails[crossId] = extractActivityDetail(act, snap.activityDetails[crossId]);
           }
         }
       }
-      const nextDetails = mergeActivityDetails(activityDetails, extractedDetails);
+      const nextDetails = mergeActivityDetails(snap.activityDetails, extractedDetails);
       setCrossTraining(syncedCrossTraining);
       setResults(nextResults);
       setActivityDetails(nextDetails);
-      setInbox((old) => ({ ...old, pending, assignments }));
+      setInbox((old) => {
+        const mergedAssignments = { ...old.assignments, ...assignments };
+        const mergedKeys = new Set(Object.keys(mergedAssignments));
+        const filteredPending = pending.filter((a) => !mergedKeys.has(activityKey(a)));
+        const nextInbox = { ...old, pending: filteredPending, assignments: mergedAssignments };
+        localSnapshotRef.current = { ...localSnapshotRef.current, inbox: nextInbox };
+        return nextInbox;
+      });
       if (
-        pending.length > 0 &&
+        unresolvedPending.length > 0 &&
         (manual ||
-          pending.some((a) => !inbox.pending.some((old) => activityKey(old) === activityKey(a))))
+          unresolvedPending.some(
+            (a) => !snap.inbox.pending.some((old) => activityKey(old) === activityKey(a)),
+          ))
       ) {
         setReviewing(true);
       }
@@ -1261,15 +1402,18 @@ function Index() {
         }
         const changedAssignments: Record<string, string> = {};
         for (const [k, v] of Object.entries(assignments)) {
-          if (inbox.assignments[k] !== v) changedAssignments[k] = v;
+          if (snap.inbox.assignments[k] !== v) changedAssignments[k] = v;
         }
-        const oldCrossMap = new Map(crossTraining.map((c) => [c.id, JSON.stringify(c)]));
+        const oldCrossMap = new Map(snap.crossTraining.map((c) => [c.id, JSON.stringify(c)]));
         const changedCross = syncedCrossTraining.filter(
           (c) => oldCrossMap.get(c.id) !== JSON.stringify(c),
         );
         const changedDetails: ActivityDetails = {};
         for (const [k, v] of Object.entries(nextDetails)) {
-          if (extractedDetails[k] && JSON.stringify(activityDetails[k]) !== JSON.stringify(v)) {
+          if (
+            extractedDetails[k] &&
+            JSON.stringify(snap.activityDetails[k]) !== JSON.stringify(v)
+          ) {
             changedDetails[k] = v;
           }
         }
@@ -1279,14 +1423,14 @@ function Index() {
           assignments: changedAssignments,
           activityDetails: changedDetails,
           settings: {
-            athleteId: athlete,
-            intervalsKey: key,
+            athleteId: snap.athlete,
+            intervalsKey: snap.key,
             lastSync: stamp,
           },
         }).catch((err) => setFatalCloudError(err instanceof Error ? err : new Error(String(err))));
       }
       setNotice(
-        `${Object.keys(matched).length} sesiones de carrera sincronizadas con Garmin. ${syncedCrossTraining.length} entrenamientos extra guardados.${pending.length ? ` ${pending.length} carreras pendientes de decidir.` : ""}`,
+        `${Object.keys(matched).length} sesiones de carrera sincronizadas con Garmin. ${syncedCrossTraining.length} entrenamientos extra guardados.${unresolvedPending.length ? ` ${unresolvedPending.length} carreras pendientes de decidir.` : ""}`,
       );
     } catch (error) {
       setNotice(
@@ -1305,7 +1449,7 @@ function Index() {
     syncRef.current = sync;
   });
   useEffect(() => {
-    if (!ready || !key.trim() || config) return;
+    if (!ready || !authReady || !key.trim() || config) return;
     if (user?.uid && user.emailVerified && !cloudSynced) return;
     let lastCheck = 0;
     const check = () => {
@@ -1323,11 +1467,20 @@ function Index() {
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [ready, key, athlete, config, user, cloudSynced]);
+  }, [ready, authReady, key, athlete, config, user, cloudSynced]);
   function resolveActivity(target: Session | null, rawNotes?: string) {
-    const activity = inbox.pending[0];
+    const snap = localSnapshotRef.current;
+    const currentInbox = snap.inbox;
+    const activity = currentInbox.pending[0];
     if (!activity) return;
-    const accepted = acceptActivity(inbox, activity, target, startDate, totalWeeks);
+    const bounds = dateBoundsRef.current;
+    const accepted = acceptActivity(
+      currentInbox,
+      activity,
+      target,
+      bounds.startDate,
+      bounds.totalWeeks,
+    );
     const session = accepted.session;
     const cleanNotes = sanitizeSessionNotes(rawNotes);
     const acceptedResults: Results = {};
@@ -1335,14 +1488,32 @@ function Index() {
       acceptedResults[id] = cleanNotes ? { ...r, notes: cleanNotes } : r;
     }
     const date = activity.start_date_local.slice(0, 10);
-    const detail = extractActivityDetail(activity, activityDetails[session.id]);
+    const detail = extractActivityDetail(activity, snap.activityDetails[session.id]);
+    const nextResults = { ...snap.results, ...acceptedResults };
+    const nextDetails = mergeActivityDetails(snap.activityDetails, { [session.id]: detail });
+    const nextMoves = target ? { ...snap.moves, [target.id]: date } : snap.moves;
+    localSnapshotRef.current = {
+      ...snap,
+      results: nextResults,
+      activityDetails: nextDetails,
+      moves: nextMoves,
+      inbox: accepted.inbox,
+    };
+    try {
+      localStorage.setItem("sub4-inbox", JSON.stringify(accepted.inbox));
+      if (target) {
+        localStorage.setItem("sub4-moves", JSON.stringify(nextMoves));
+      }
+    } catch {
+      // ignore storage errors
+    }
     setResults((old) => ({ ...old, ...acceptedResults }));
     setActivityDetails((old) => mergeActivityDetails(old, { [session.id]: detail }));
     if (target) setMoves((old) => ({ ...old, [target.id]: date }));
     setInbox(accepted.inbox);
     setSelected(session.week);
     setFilter("Todas");
-    if (inbox.pending.length === 1) setReviewing(false);
+    if (accepted.inbox.pending.length === 0) setReviewing(false);
     if (user?.uid && user.emailVerified) {
       const uid = user.uid;
       const reportErr = (err: unknown) =>
@@ -1357,7 +1528,7 @@ function Index() {
         void saveExtraSessionToCloud(uid, session).catch(reportErr);
       }
       for (const [k, v] of Object.entries(accepted.inbox.assignments)) {
-        if (inbox.assignments[k] !== v) {
+        if (currentInbox.assignments[k] !== v) {
           void saveActivityAssignmentToCloud(uid, k, v).catch(reportErr);
         }
       }
@@ -1630,6 +1801,7 @@ function Index() {
     weekCoachAbortRef.current?.abort();
     const controller = new AbortController();
     weekCoachAbortRef.current = controller;
+    setDismissedWeekCoach((prev) => ({ ...prev, [targetWeek]: false }));
     setWeekCoachState({
       open: true,
       week: targetWeek,
@@ -1655,11 +1827,21 @@ function Index() {
         signal: controller.signal,
       });
       if (!controller.signal.aborted) {
+        const weekMonday = addDays(startDate, (targetWeek - 1) * 7);
+        const entry = createSavedCoachAnalysis({
+          scope: "week",
+          targetId: String(targetWeek),
+          weekNumber: targetWeek,
+          referenceDate: weekDays(weekMonday)[0] ?? weekMonday,
+          text: reply,
+          today,
+        });
+        persistCoachAnalysis(entry);
         setWeekCoachState({
           open: true,
           week: targetWeek,
           loading: false,
-          text: reply,
+          text: entry.text,
           error: "",
         });
       }
@@ -1777,6 +1959,9 @@ function Index() {
         setCrossTraining([]);
         setInbox({ extras: [], assignments: {}, pending: [] });
         setActivityDetails({});
+        setCoachAnalyses({});
+        setDismissedWeekCoach({});
+        setWeekCoachState({ open: false, week: 1, loading: false, text: "", error: "" });
         setLastSync("");
         localStorage.removeItem("sub4-results");
         localStorage.removeItem("sub4-moves");
@@ -1786,6 +1971,7 @@ function Index() {
         localStorage.removeItem("sub4-cross-training");
         localStorage.removeItem("sub4-inbox");
         localStorage.removeItem("sub4-details");
+        localStorage.removeItem(COACH_ANALYSES_STORAGE_KEY);
         localStorage.removeItem("sub4-sync");
       }
     } catch {
@@ -2424,26 +2610,43 @@ function Index() {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  data-testid="weekly-coach-btn"
-                  onClick={() =>
-                    void handleAnalyzeWeekWithAi(
-                      typeof selected === "number" ? selected : actualWeek,
-                    )
-                  }
-                  disabled={weekCoachState.loading}
-                  className="h-7 shrink-0 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 px-2.5 text-[11px] font-semibold text-primary hover:bg-primary/25"
-                >
-                  {weekCoachState.loading ? (
-                    <LoaderCircle className="size-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="size-3.5" />
-                  )}
-                  Analizar con IA ✨
-                </Button>
+                {(() => {
+                  const targetWeek = typeof selected === "number" ? selected : actualWeek;
+                  const savedForTarget = coachAnalyses[weeklyCoachCacheKey(targetWeek)];
+                  const isTargetLoading =
+                    weekCoachState.loading && weekCoachState.week === targetWeek;
+                  const isTargetDismissed = Boolean(dismissedWeekCoach[targetWeek]);
+                  const showSavedReopen = Boolean(savedForTarget && isTargetDismissed);
+                  const buttonLabel = showSavedReopen
+                    ? "Ver análisis IA ✨"
+                    : savedForTarget
+                      ? "Regenerar IA ✨"
+                      : "Analizar con IA ✨";
+                  return (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      data-testid="weekly-coach-btn"
+                      onClick={() => {
+                        if (showSavedReopen) {
+                          setDismissedWeekCoach((prev) => ({ ...prev, [targetWeek]: false }));
+                          return;
+                        }
+                        void handleAnalyzeWeekWithAi(targetWeek);
+                      }}
+                      disabled={isTargetLoading}
+                      className="h-7 shrink-0 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 px-2.5 text-[11px] font-semibold text-primary hover:bg-primary/25"
+                    >
+                      {isTargetLoading ? (
+                        <LoaderCircle className="size-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="size-3.5" />
+                      )}
+                      {buttonLabel}
+                    </Button>
+                  );
+                })()}
                 <Button
                   type="button"
                   variant="outline"
@@ -2493,35 +2696,71 @@ function Index() {
                   </div>
                 );
               })()}
-            {weekCoachState.open && (selected === "all" || weekCoachState.week === selected) && (
-              <div className="mb-4" data-testid="weekly-coach-container">
-                {(() => {
-                  const days = weekDays(addDays(startDate, (weekCoachState.week - 1) * 7));
-                  const wStart = days[0] ?? startDate;
-                  const wEnd = days[6] ?? addDays(wStart, 6);
-                  const title =
-                    today < wStart
-                      ? `Coach IA · Previa Semana ${weekCoachState.week}`
-                      : today > wEnd
-                        ? `Coach IA · Cierre Semana ${weekCoachState.week}`
-                        : `Coach IA · Semana ${weekCoachState.week} (${WEEKDAY_NAMES_ES[weekdayOfDate(today)]})`;
-                  return (
-                    <CoachAnalysisCard
-                      title={title}
-                      subtitle={activeWeekLabels[weekCoachState.week] ?? "Balance semanal"}
-                      loading={weekCoachState.loading}
-                      text={weekCoachState.text}
-                      error={weekCoachState.error}
-                      onRetry={() => void handleAnalyzeWeekWithAi(weekCoachState.week)}
-                      onClose={() => {
-                        weekCoachAbortRef.current?.abort();
-                        setWeekCoachState((prev) => ({ ...prev, open: false, loading: false }));
-                      }}
-                    />
-                  );
-                })()}
-              </div>
-            )}
+            {(() => {
+              const targetWeek = typeof selected === "number" ? selected : actualWeek;
+              const matchesTransientWeek = selected === "all" || weekCoachState.week === selected;
+              const transientActive =
+                matchesTransientWeek &&
+                (weekCoachState.loading ||
+                  Boolean(weekCoachState.error) ||
+                  (weekCoachState.open && Boolean(weekCoachState.text)));
+              const displayedWeek = transientActive ? weekCoachState.week : targetWeek;
+              const savedEntry = coachAnalyses[weeklyCoachCacheKey(displayedWeek)];
+              const isDismissed = Boolean(dismissedWeekCoach[displayedWeek]);
+              const showSaved = Boolean(savedEntry && !isDismissed);
+              if (!transientActive && !showSaved) return null;
+              const effectiveLoading =
+                matchesTransientWeek &&
+                weekCoachState.loading &&
+                weekCoachState.week === displayedWeek;
+              const effectiveError =
+                matchesTransientWeek && weekCoachState.week === displayedWeek
+                  ? weekCoachState.error
+                  : "";
+              const effectiveText =
+                (matchesTransientWeek && weekCoachState.week === displayedWeek
+                  ? weekCoachState.text
+                  : "") ||
+                savedEntry?.text ||
+                "";
+              const days = weekDays(addDays(startDate, (displayedWeek - 1) * 7));
+              const wStart = days[0] ?? startDate;
+              const wEnd = days[6] ?? addDays(wStart, 6);
+              const title =
+                today < wStart
+                  ? `Coach IA · Previa Semana ${displayedWeek}`
+                  : today > wEnd
+                    ? `Coach IA · Cierre Semana ${displayedWeek}`
+                    : `Coach IA · Semana ${displayedWeek} (${WEEKDAY_NAMES_ES[weekdayOfDate(today)]})`;
+              const subtitle = savedEntry
+                ? formatSavedCoachSubtitle(
+                    savedEntry,
+                    activeWeekLabels[displayedWeek] ?? "Balance semanal",
+                  )
+                : (activeWeekLabels[displayedWeek] ?? "Balance semanal");
+              return (
+                <div className="mb-4" data-testid="weekly-coach-container">
+                  <CoachAnalysisCard
+                    title={title}
+                    subtitle={subtitle}
+                    loading={effectiveLoading}
+                    text={effectiveText}
+                    error={effectiveError}
+                    onRetry={() => void handleAnalyzeWeekWithAi(displayedWeek)}
+                    onClose={() => {
+                      weekCoachAbortRef.current?.abort();
+                      setDismissedWeekCoach((prev) => ({ ...prev, [displayedWeek]: true }));
+                      setWeekCoachState((prev) => ({
+                        ...prev,
+                        open: false,
+                        loading: false,
+                        error: "",
+                      }));
+                    }}
+                  />
+                </div>
+              );
+            })()}
             <div className="sessions-grid">
               {visible.map((s) => {
                 const r = results[s.id];
@@ -3076,6 +3315,11 @@ function Index() {
         error={detailError}
         hasApiKey={Boolean(key.trim())}
         thresholdHr={thresholdHr}
+        today={today}
+        savedAnalysis={
+          detailTarget ? coachAnalyses[sessionCoachCacheKey(detailTarget.key)] : undefined
+        }
+        onSaveAnalysis={persistCoachAnalysis}
         shoes={shoes}
         assignedShoeId={detailTarget ? shoeAssignments[detailTarget.key] : undefined}
         resolvedShoe={(() => {
