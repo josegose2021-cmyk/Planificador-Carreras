@@ -64,6 +64,8 @@ import {
   SeasonalDetailsItem,
 } from "@/components/seasonal-banner";
 import {
+  COACH_AI_DISABLED_MESSAGE,
+  COACH_AI_ENABLED,
   COACH_ANALYSES_STORAGE_KEY,
   buildGlobalPlanCoachPrompt,
   buildWeeklyCoachPrompt,
@@ -187,9 +189,8 @@ import {
   type Result,
   type Activity as GarminActivity,
 } from "@/lib/training";
-import cover from "@/assets/marathon-road.asset.json";
+const COVER_IMAGE_URL = `${import.meta.env.BASE_URL}images/marathon-road.jpg`;
 export const Route = createFileRoute("/")({
-  ssr: false,
   head: () => ({
     meta: [
       { title: "Maratón Rock´n´Roll Madrid · Mi entrenamiento" },
@@ -205,8 +206,8 @@ export const Route = createFileRoute("/")({
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:image", content: cover.url },
-      { name: "twitter:image", content: cover.url },
+      { property: "og:image", content: COVER_IMAGE_URL },
+      { name: "twitter:image", content: COVER_IMAGE_URL },
     ],
   }),
   component: Index,
@@ -1868,6 +1869,7 @@ function Index() {
     }
   }
   async function handleAnalyzeWeekWithAi(targetWeek: number) {
+    if (!COACH_AI_ENABLED) return;
     weekCoachAbortRef.current?.abort();
     const controller = new AbortController();
     weekCoachAbortRef.current = controller;
@@ -1927,6 +1929,7 @@ function Index() {
     }
   }
   async function handleAnalyzeGlobalPlanWithAi() {
+    if (!COACH_AI_ENABLED) return;
     globalCoachAbortRef.current?.abort();
     const controller = new AbortController();
     globalCoachAbortRef.current = controller;
@@ -2412,7 +2415,8 @@ function Index() {
                 variant="secondary"
                 data-testid="global-coach-btn"
                 onClick={() => void handleAnalyzeGlobalPlanWithAi()}
-                disabled={globalCoachState.loading}
+                disabled={!COACH_AI_ENABLED || globalCoachState.loading}
+                title={COACH_AI_ENABLED ? undefined : COACH_AI_DISABLED_MESSAGE}
                 className="h-9 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 text-xs font-semibold text-primary hover:bg-primary/25"
               >
                 {globalCoachState.loading ? (
@@ -2448,6 +2452,17 @@ function Index() {
               </Button>
             </div>
           </div>
+          {!COACH_AI_ENABLED && (
+            <p
+              data-testid="coach-unavailable-note"
+              className="mb-4 rounded-md border border-border/70 bg-card/60 px-3 py-2 text-xs text-muted-foreground"
+            >
+              <strong className="font-semibold text-foreground">
+                Coach IA desactivado en esta versión:
+              </strong>{" "}
+              {COACH_AI_DISABLED_MESSAGE}
+            </p>
+          )}
           {notice && (
             <div className="notice" role="status">
               <span>{notice}</span>
@@ -2708,7 +2723,10 @@ function Index() {
                         }
                         void handleAnalyzeWeekWithAi(targetWeek);
                       }}
-                      disabled={isTargetLoading}
+                      disabled={isTargetLoading || (!COACH_AI_ENABLED && !showSavedReopen)}
+                      title={
+                        COACH_AI_ENABLED || showSavedReopen ? undefined : COACH_AI_DISABLED_MESSAGE
+                      }
                       className="h-7 shrink-0 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 px-2.5 text-[11px] font-semibold text-primary hover:bg-primary/25"
                     >
                       {isTargetLoading ? (

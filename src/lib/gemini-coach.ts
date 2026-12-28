@@ -23,7 +23,24 @@ import {
   type SessionPlanOverrides,
 } from "@/lib/training";
 
-export const GEMINI_ANALYZE_ENDPOINT = "/api/gemini/analyze";
+// El Coach IA necesita un servidor que guarde la clave de Gemini y llame al modelo.
+// En la versión estática de GitHub Pages no hay servidor, así que queda desactivado
+// por defecto. Para volver a activarlo (por ejemplo con una función en la nube) hay
+// que construir con VITE_COACH_AI_ENABLED=true y, si la función vive en otro dominio,
+// indicar su URL en VITE_GEMINI_ANALYZE_URL.
+const COACH_AI_ENABLED_FLAG = import.meta.env["VITE_COACH_AI_ENABLED"];
+export const COACH_AI_ENABLED = COACH_AI_ENABLED_FLAG === "true" || COACH_AI_ENABLED_FLAG === "1";
+
+export const COACH_AI_DISABLED_MESSAGE =
+  "El Coach IA no está disponible en esta versión publicada en GitHub Pages porque necesita un servidor. El plan, las sesiones, la nube y la sincronización con Garmin siguen funcionando con normalidad.";
+
+export const COACH_AI_DISABLED_SHORT = "Coach IA no disponible en esta versión (necesita servidor)";
+
+const COACH_AI_ENDPOINT_OVERRIDE = (
+  import.meta.env["VITE_GEMINI_ANALYZE_URL"] as string | undefined
+)?.trim();
+
+export const GEMINI_ANALYZE_ENDPOINT = COACH_AI_ENDPOINT_OVERRIDE || "/api/gemini/analyze";
 
 function combineNotes(...parts: Array<string | undefined>): string {
   const unique: string[] = [];
@@ -446,6 +463,10 @@ export async function requestGeminiCoachAnalysis(params: {
   prompt: string;
   signal?: AbortSignal;
 }): Promise<string> {
+  if (!COACH_AI_ENABLED) {
+    throw new Error(COACH_AI_DISABLED_MESSAGE);
+  }
+
   let response: Response;
   try {
     response = await fetch(GEMINI_ANALYZE_ENDPOINT, {
@@ -470,6 +491,9 @@ export async function requestGeminiCoachAnalysis(params: {
   const data = (await response.json().catch(() => null)) as ServerGeminiResponse | null;
 
   if (!response.ok) {
+    if (!data?.error && (response.status === 404 || response.status === 405)) {
+      throw new Error(COACH_AI_DISABLED_MESSAGE);
+    }
     throw new Error(data?.error || `No se pudo generar el análisis de IA (${response.status}).`);
   }
 

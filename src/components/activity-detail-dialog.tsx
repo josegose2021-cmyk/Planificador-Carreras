@@ -25,6 +25,9 @@ import {
 import { ActivityRouteMap } from "@/components/activity-route-map";
 import { CoachAnalysisCard } from "@/components/coach-analysis-card";
 import {
+  COACH_AI_DISABLED_MESSAGE,
+  COACH_AI_DISABLED_SHORT,
+  COACH_AI_ENABLED,
   buildSessionCoachPrompt,
   createSavedCoachAnalysis,
   formatSavedCoachSubtitle,
@@ -175,7 +178,7 @@ export function ActivityDetailDialog({
   const effectiveCoachText = coachText || savedAnalysis?.text || "";
 
   async function runSessionCoachAnalysis() {
-    if (!target) return;
+    if (!target || !COACH_AI_ENABLED) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -262,7 +265,8 @@ export function ActivityDetailDialog({
                   }
                   void runSessionCoachAnalysis();
                 }}
-                disabled={coachLoading}
+                disabled={coachLoading || !COACH_AI_ENABLED}
+                title={COACH_AI_ENABLED ? undefined : COACH_AI_DISABLED_MESSAGE}
                 className="h-7 gap-1.5 border border-primary/40 bg-primary/15 text-[11px] font-semibold text-primary hover:bg-primary/25"
               >
                 {coachLoading ? (
@@ -308,6 +312,14 @@ export function ActivityDetailDialog({
             <span>{target.subtitle}</span>
           </DialogDescription>
         </DialogHeader>
+        {!COACH_AI_ENABLED && (
+          <p
+            data-testid="session-coach-unavailable-note"
+            className="mt-2 rounded-md border border-border/70 bg-card/60 px-3 py-1.5 text-[11px] text-muted-foreground"
+          >
+            {COACH_AI_DISABLED_SHORT}. El resto de datos de la sesión siguen disponibles.
+          </p>
+        )}
 
         <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           <div className="rounded-md border border-border bg-background/60 p-3">

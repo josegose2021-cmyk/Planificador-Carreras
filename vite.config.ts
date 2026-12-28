@@ -9,15 +9,21 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
+// GitHub Pages publica el proyecto en https://<usuario>.github.io/Planificador-Carreras/
+// El sitio se genera como página estática (sin servidor Node) con esa subruta.
+const ROUTER_BASE_PATH = "/Planificador-Carreras";
+const BASE_PATH = `${ROUTER_BASE_PATH}/`;
+
 export default defineConfig({
-  nitro: {
-    preset: "node-server",
-  },
+  // Sin Nitro: no hay servidor que desplegar; solo archivos estáticos en dist/client.
+  nitro: false,
   tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-    // nitro/vite builds from this
-    server: { entry: "server" },
+    prerender: {
+      enabled: true,
+      crawlLinks: false,
+    },
     router: {
+      basepath: ROUTER_BASE_PATH,
       autoCodeSplitting: false,
       codeSplittingOptions: {
         defaultBehavior: [],
@@ -25,6 +31,7 @@ export default defineConfig({
     },
   },
   vite: {
+    base: BASE_PATH,
     optimizeDeps: {
       include: [
         "@radix-ui/react-dialog",

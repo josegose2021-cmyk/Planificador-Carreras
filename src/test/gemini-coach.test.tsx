@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActivityDetailDialog } from "@/components/activity-detail-dialog";
 import {
+  COACH_AI_DISABLED_MESSAGE,
   COACH_ANALYSES_STORAGE_KEY,
   buildGlobalPlanCoachPrompt,
   buildSessionCoachPrompt,
@@ -393,6 +394,21 @@ describe("Coach IA en servidor (@google/genai)", () => {
       }),
     );
     expect(text).toContain("**1. Cumplimiento del objetivo:**");
+  });
+
+  it("explica con claridad que el Coach IA no está disponible si el endpoint no existe (GitHub Pages)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: async () => {
+        throw new SyntaxError("Unexpected token < in JSON");
+      },
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(requestGeminiCoachAnalysis({ prompt: "Analiza sesión" })).rejects.toThrow(
+      COACH_AI_DISABLED_MESSAGE,
+    );
   });
 
   it("analiza una sesión individual (Nivel A) vía servidor desde ActivityDetailDialog", async () => {

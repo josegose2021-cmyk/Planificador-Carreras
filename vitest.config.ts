@@ -5,6 +5,9 @@ import path from "node:path";
 export default defineConfig({
   plugins: [react()],
   test: {
+    // Las pruebas cubren el Coach IA como si el servidor estuviera disponible.
+    // En la build estática de GitHub Pages queda desactivado por defecto.
+    env: { VITE_COACH_AI_ENABLED: "true" },
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
