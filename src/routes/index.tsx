@@ -2463,6 +2463,16 @@ function Index() {
               {COACH_AI_DISABLED_MESSAGE}
             </p>
           )}
+          {COACH_AI_ENABLED && authReady && !user && (
+            <p
+              data-testid="coach-signin-note"
+              className="mb-4 rounded-md border border-border/70 bg-card/60 px-3 py-2 text-xs text-muted-foreground"
+            >
+              <strong className="font-semibold text-foreground">Coach IA:</strong> para usarlo,
+              inicia sesión con Google (botón «Guardar en la nube»). El plan y el resto de la app
+              siguen funcionando sin cuenta.
+            </p>
+          )}
           {notice && (
             <div className="notice" role="status">
               <span>{notice}</span>

@@ -1,3 +1,4 @@
+import { getCoachIdToken } from "@/lib/coach-auth";
 import {
   WEEKDAY_NAMES_ES,
   addDays,
@@ -467,13 +468,25 @@ export async function requestGeminiCoachAnalysis(params: {
     throw new Error(COACH_AI_DISABLED_MESSAGE);
   }
 
+  let idToken: string | null = null;
+  try {
+    idToken = await getCoachIdToken();
+  } catch {
+    idToken = null;
+  }
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (idToken) {
+    headers["Authorization"] = `Bearer ${idToken}`;
+  }
+
   let response: Response;
   try {
     response = await fetch(GEMINI_ANALYZE_ENDPOINT, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify({
         prompt: params.prompt,
       }),

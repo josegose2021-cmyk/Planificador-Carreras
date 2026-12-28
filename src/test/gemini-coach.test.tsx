@@ -29,8 +29,13 @@ import {
 } from "@/lib/training";
 import { Route as IndexRoute } from "@/routes/index";
 
-const { interactionsCreateMock } = vi.hoisted(() => ({
+const { interactionsCreateMock, getCoachIdTokenMock } = vi.hoisted(() => ({
   interactionsCreateMock: vi.fn(),
+  getCoachIdTokenMock: vi.fn(),
+}));
+
+vi.mock("@/lib/coach-auth", () => ({
+  getCoachIdToken: getCoachIdTokenMock,
 }));
 
 vi.mock("@google/genai", () => ({
@@ -225,6 +230,8 @@ describe("Coach IA en servidor (@google/genai)", () => {
     localStorage.clear();
     vi.restoreAllMocks();
     interactionsCreateMock.mockReset();
+    getCoachIdTokenMock.mockReset();
+    getCoachIdTokenMock.mockResolvedValue(null);
     delete process.env.GEMINI_API_KEY;
   });
 
@@ -394,6 +401,42 @@ describe("Coach IA en servidor (@google/genai)", () => {
       }),
     );
     expect(text).toContain("**1. Cumplimiento del objetivo:**");
+  });
+
+  it("envía el ID token de Firebase en Authorization para autenticar el Coach IA", async () => {
+    getCoachIdTokenMock.mockResolvedValueOnce("firebase-id-token");
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ text: "Análisis autenticado." }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const text = await requestGeminiCoachAnalysis({ prompt: "Analiza sesión" });
+
+    expect(text).toBe("Análisis autenticado.");
+    expect(fetchMock).toHaveBeenCalledWith(
+      GEMINI_ANALYZE_ENDPOINT,
+      expect.objectContaining({
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer firebase-id-token",
+        },
+      }),
+    );
+  });
+
+  it("muestra el mensaje del servidor cuando el Coach IA exige iniciar sesión", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: "Inicia sesión con tu cuenta para usar el Coach IA." }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(requestGeminiCoachAnalysis({ prompt: "Analiza sesión" })).rejects.toThrow(
+      "Inicia sesión con tu cuenta para usar el Coach IA.",
+    );
   });
 
   it("explica con claridad que el Coach IA no está disponible si el endpoint no existe (GitHub Pages)", async () => {
