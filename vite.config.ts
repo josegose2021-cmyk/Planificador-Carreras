@@ -10,7 +10,6 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 export default defineConfig({
-  base: '/Planificador-Carreras/',
   nitro: {
     preset: "node-server",
   },
