@@ -177,4 +177,44 @@ describe("cloud runner profile serialization", () => {
       "Buena sesión de fuerza con 6x80m progresivos",
     );
   });
+
+  it("serializes, clamps, and parses optional thresholdHr on sessionResults", () => {
+    const withThreshold = toSessionResultFields("u1", "w1-s1", {
+      km: 12,
+      seconds: 3600,
+      hr: 152,
+      cadence: 175,
+      zones: [300, 2100, 1200, 0, 0],
+      completed: true,
+      source: "Garmin",
+      thresholdHr: 178,
+    });
+    expect(withThreshold.thresholdHr).toBe(178);
+    expect(parseSessionResultDoc(withThreshold).thresholdHr).toBe(178);
+
+    const clamped = toSessionResultFields("u1", "w1-s2", {
+      km: 8,
+      seconds: 2400,
+      hr: 140,
+      cadence: 170,
+      zones: [],
+      completed: true,
+      source: "manual",
+      thresholdHr: 290,
+    });
+    expect(clamped.thresholdHr).toBe(230);
+    expect(parseSessionResultDoc(clamped).thresholdHr).toBe(230);
+
+    const withoutThreshold = toSessionResultFields("u1", "w1-s3", {
+      km: 8,
+      seconds: 2400,
+      hr: 140,
+      cadence: 170,
+      zones: [],
+      completed: true,
+      source: "manual",
+    });
+    expect("thresholdHr" in withoutThreshold).toBe(false);
+    expect(parseSessionResultDoc(withoutThreshold).thresholdHr).toBeUndefined();
+  });
 });

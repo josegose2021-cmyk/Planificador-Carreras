@@ -477,7 +477,9 @@ export function CurrentWeekDialog({
                         <span className="text-[9px] text-muted-foreground">Pulsaciones</span>
                         <div
                           className={`font-bold ${
-                            r.hr ? `zone-text-${zone(r.hr, thresholdHr)}` : "text-foreground"
+                            r.hr
+                              ? `zone-text-${zone(r.hr, r.thresholdHr ?? thresholdHr)}`
+                              : "text-foreground"
                           }`}
                         >
                           {r.hr ? `${r.hr} ppm` : "—"}

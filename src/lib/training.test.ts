@@ -26,6 +26,10 @@ import {
   computeRaceDaySchedule,
   DEFAULT_SUB4_PROFILE,
   generateTrainingPlan,
+  normalizeThresholdHr,
+  reconcileActivities,
+  acceptActivity,
+  computeHrZoneBounds,
 } from "./training";
 describe("Plan exacto del maratón", () => {
   it("no sobrescribe una sesión editada a mano al sincronizar", () => {
@@ -547,5 +551,94 @@ describe("plan personalizado de José (S5, S12 y S19 + hitos)", () => {
     });
     const negFirstGel = negativeSchedule.items.find((i) => i.code === "G1")!;
     expect(negFirstGel.km).toBeLessThan(raceGels[0].km);
+  });
+
+  it("permite actualizar el umbral LTHR del plan sin sobrescribir entrenamientos cargados con un umbral anterior", () => {
+    expect(normalizeThresholdHr(90)).toBe(100);
+    expect(normalizeThresholdHr(250)).toBe(230);
+    expect(normalizeThresholdHr(174.6)).toBe(175);
+
+    const updatedDefaultGen = generateTrainingPlan({
+      ...DEFAULT_SUB4_PROFILE,
+      thresholdHr: 176,
+    });
+    expect(updatedDefaultGen.thresholdHr).toBe(176);
+    const bounds176 = computeHrZoneBounds(176);
+    const s2 = updatedDefaultGen.plan.find((s) => s.id === "w1-s2")!;
+    const s3 = updatedDefaultGen.plan.find((s) => s.id === "w1-s3")!;
+    expect(s2.goal).toContain(`${bounds176.z3Min}–${bounds176.z3Max} ppm`);
+    expect(s3.goal).toContain(`${bounds176.z2Min}–${bounds176.z2Max} ppm`);
+
+    const oldGarmin = matchActivities(
+      [
+        {
+          id: "act-old",
+          type: "Run",
+          start_date_local: plan[0]!.date,
+          distance: 8200,
+          moving_time: 2600,
+          average_heartrate: 150,
+          average_cadence: 86,
+        },
+      ],
+      plan,
+      166,
+    );
+    expect(oldGarmin[plan[0]!.id]?.thresholdHr).toBe(166);
+
+    const newSynced = reconcileActivities(
+      [
+        {
+          id: "act-old",
+          type: "Run",
+          start_date_local: plan[0]!.date,
+          distance: 8300,
+          moving_time: 2620,
+          average_heartrate: 151,
+          average_cadence: 86,
+        },
+        {
+          id: "act-new",
+          type: "Run",
+          start_date_local: plan[1]!.date,
+          distance: 10000,
+          moving_time: 3300,
+          average_heartrate: 158,
+          average_cadence: 87,
+        },
+      ],
+      plan,
+      {},
+      undefined,
+      undefined,
+      180,
+    );
+    expect(newSynced.matched[plan[0]!.id]?.thresholdHr).toBe(180);
+    expect(newSynced.matched[plan[1]!.id]?.thresholdHr).toBe(180);
+
+    const merged = mergeSynced(oldGarmin, newSynced.matched);
+    // La sesión ya cargada conserva sus métricas y umbral previos (166), la nueva adopta 180
+    expect(merged[plan[0]!.id]?.km).toBe(8.2);
+    expect(merged[plan[0]!.id]?.hr).toBe(150);
+    expect(merged[plan[0]!.id]?.thresholdHr).toBe(166);
+    expect(merged[plan[1]!.id]?.km).toBe(10);
+    expect(merged[plan[1]!.id]?.thresholdHr).toBe(180);
+
+    const accepted = acceptActivity(
+      { extras: [], assignments: {}, pending: [] },
+      {
+        id: "act-extra",
+        type: "Run",
+        start_date_local: "2026-12-07T08:00:00",
+        distance: 6500,
+        moving_time: 2100,
+        average_heartrate: 146,
+      },
+      null,
+      undefined,
+      21,
+      180,
+    );
+    expect(accepted.results[accepted.session.id]?.thresholdHr).toBe(180);
   });
 });

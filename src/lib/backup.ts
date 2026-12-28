@@ -1,5 +1,6 @@
 import {
   isDate,
+  normalizeThresholdHr,
   roundTo2Decimals,
   sanitizeSessionNotes,
   type ActivityDetails,
@@ -164,7 +165,7 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
     ...(recentDistance ? { recentDistance } : {}),
     ...(recentTime ? { recentTime: recentTime.slice(0, 16) } : {}),
     targetTime: String(rawProfile["targetTime"] ?? "04:00:00").slice(0, 16),
-    thresholdHr: Math.max(100, Math.min(230, Number(rawProfile["thresholdHr"] ?? 166) || 166)),
+    thresholdHr: normalizeThresholdHr(Number(rawProfile["thresholdHr"])),
     totalWeeks: Math.max(8, Math.min(24, Math.round(Number(rawProfile["totalWeeks"] ?? 21) || 21))),
     sessionsPerWeek,
     trainingDays: rawDays.length > 0 ? rawDays : ([0, 2, 3, 5] as WeekdayIndex[]),
@@ -194,6 +195,11 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
     if (!isObject(entry)) continue;
     const rawEntry = entry as unknown as Results[string];
     const notes = sanitizeSessionNotes(entry["notes"]);
+    const rawThresholdHr = entry["thresholdHr"];
+    const resultThresholdHr =
+      typeof rawThresholdHr === "number" && Number.isFinite(rawThresholdHr) && rawThresholdHr > 0
+        ? normalizeThresholdHr(rawThresholdHr)
+        : undefined;
     results[id] = {
       ...rawEntry,
       km: roundTo2Decimals(Number(rawEntry.km) || 0),
@@ -204,9 +210,13 @@ export function parseBackupPayload(rawJson: string): TrainingBackupPayload {
         ? rawEntry.zones.map((z) => Math.max(0, Math.round(Number(z) || 0)))
         : [],
       ...(notes ? { notes } : {}),
+      ...(resultThresholdHr !== undefined ? { thresholdHr: resultThresholdHr } : {}),
     };
     if (!notes) {
       delete results[id]!.notes;
+    }
+    if (resultThresholdHr === undefined) {
+      delete results[id]!.thresholdHr;
     }
   }
 

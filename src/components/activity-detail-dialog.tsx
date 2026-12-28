@@ -60,6 +60,7 @@ export interface DetailTarget {
   fallbackZones?: number[];
   source: "manual" | "Garmin";
   notes?: string;
+  thresholdHr?: number;
 }
 
 const num = (n: number, digits = 1) => n.toLocaleString("es", { maximumFractionDigits: digits });
@@ -140,6 +141,7 @@ export function ActivityDetailDialog({
 
   if (!target) return null;
 
+  const sessionThresholdHr = target.thresholdHr ?? thresholdHr;
   const km = detail?.distanceKm || target.fallbackKm;
   const movingSec = detail?.movingSeconds || target.fallbackSeconds;
   const elapsedSec = detail?.elapsedSeconds || movingSec;
@@ -201,7 +203,7 @@ export function ActivityDetailDialog({
         elevationGain: detail?.elevationGain,
         elevationLoss: detail?.elevationLoss,
         zones,
-        thresholdHr,
+        thresholdHr: sessionThresholdHr,
         notes: combinedNotes || undefined,
         detail,
       });
@@ -363,13 +365,17 @@ export function ActivityDetailDialog({
               <span>Pulsaciones</span>
               <Heart className="size-3.5 !text-red-500" />
             </div>
-            <div className={`mt-1 text-lg font-bold ${avgHr ? `zone-text-${zone(avgHr)}` : ""}`}>
+            <div
+              className={`mt-1 text-lg font-bold ${
+                avgHr ? `zone-text-${zone(avgHr, sessionThresholdHr)}` : ""
+              }`}
+            >
               {avgHr || "—"}{" "}
               <small className="text-xs font-normal text-muted-foreground">ppm</small>
             </div>
             <div className="mt-0.5 text-[10px] text-muted-foreground">
               {maxHr > 0
-                ? `Máxima: ${maxHr} ppm · Zona ${zone(avgHr || maxHr)}`
+                ? `Máxima: ${maxHr} ppm · Zona ${zone(avgHr || maxHr, sessionThresholdHr)}`
                 : "Media de sesión"}
             </div>
           </div>
@@ -580,7 +586,7 @@ export function ActivityDetailDialog({
                         : 75;
                     const hrRatio =
                       s.hr && maxSplitHr ? Math.max(25, Math.round((s.hr / maxSplitHr) * 100)) : 0;
-                    const z = s.hr ? zone(s.hr) : 0;
+                    const z = s.hr ? zone(s.hr, sessionThresholdHr) : 0;
                     return (
                       <tr
                         key={`${s.label}-${idx}`}
@@ -686,7 +692,9 @@ export function ActivityDetailDialog({
                     </span>
                     <span className="font-semibold">{item.pace} /km</span>
                     {item.hr > 0 && (
-                      <span className={`inline-flex items-center gap-1 zone-text-${zone(item.hr)}`}>
+                      <span
+                        className={`inline-flex items-center gap-1 zone-text-${zone(item.hr, sessionThresholdHr)}`}
+                      >
                         <Heart className="size-3 !text-red-500" />
                         {item.hr} ppm
                       </span>

@@ -77,6 +77,10 @@
           "maxLength": 500,
           "description": "Optional runner observations and subjective notes for AI analysis."
         },
+        "thresholdHr": {
+          "type": "number",
+          "description": "Optional LTHR (100-230 bpm) active when the session result was loaded."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"

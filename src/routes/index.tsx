@@ -122,6 +122,8 @@ import {
   SESSION_TYPES,
   GARMIN_RUN_TYPES,
   MAX_SESSION_NOTES_LENGTH,
+  MAX_THRESHOLD_HR,
+  MIN_THRESHOLD_HR,
   START,
   THRESHOLD,
   WEEKDAY_NAMES_ES,
@@ -145,6 +147,7 @@ import {
   getWeekStrengthTransferRecommendation,
   normalizeCarbsPerGel,
   normalizeCarbsPerHour,
+  normalizeThresholdHr,
   resolveSeasonalTheme,
   roundTo2Decimals,
   runTypeHeadline,
@@ -298,6 +301,7 @@ function Index() {
   const [profileNameDraft, setProfileNameDraft] = useState("");
   const [carbsPerGelDraft, setCarbsPerGelDraft] = useState<number>(DEFAULT_CARBS_PER_GEL);
   const [carbsPerHourDraft, setCarbsPerHourDraft] = useState<number>(DEFAULT_CARBS_PER_HOUR);
+  const [thresholdHrDraft, setThresholdHrDraft] = useState<string>(String(THRESHOLD));
   const [reconfiguring, setReconfiguring] = useState(false);
   const [ready, setReady] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
@@ -611,7 +615,7 @@ function Index() {
                     : "04:00:00",
             thresholdHr:
               typeof parsed.thresholdHr === "number" && Number.isFinite(parsed.thresholdHr)
-                ? parsed.thresholdHr
+                ? normalizeThresholdHr(parsed.thresholdHr)
                 : THRESHOLD,
             totalWeeks:
               typeof parsed.totalWeeks === "number" && Number.isFinite(parsed.totalWeeks)
@@ -646,6 +650,7 @@ function Index() {
       setProfileNameDraft(loadedProfile?.name ?? "");
       setCarbsPerGelDraft(normalizeCarbsPerGel(loadedProfile?.carbsPerGel));
       setCarbsPerHourDraft(normalizeCarbsPerHour(loadedProfile?.carbsPerHourTarget));
+      setThresholdHrDraft(String(normalizeThresholdHr(loadedProfile?.thresholdHr)));
       const gen = loadedProfile ? generateTrainingPlan(loadedProfile) : null;
       setSelected(gen ? currentWeek(day, gen.startDate, gen.totalWeeks) : currentWeek(day));
       setResults(
@@ -844,6 +849,9 @@ function Index() {
         if (cloud.runnerProfile) {
           setProfile(cloud.runnerProfile);
           setProfileNameDraft(cloud.runnerProfile.name);
+          setCarbsPerGelDraft(normalizeCarbsPerGel(cloud.runnerProfile.carbsPerGel));
+          setCarbsPerHourDraft(normalizeCarbsPerHour(cloud.runnerProfile.carbsPerHourTarget));
+          setThresholdHrDraft(String(normalizeThresholdHr(cloud.runnerProfile.thresholdHr)));
           try {
             const cloudVariant =
               user?.email?.toLowerCase() === JOSE_ACCOUNT_EMAIL
@@ -1246,8 +1254,8 @@ function Index() {
   const actualWeek = currentWeek(today, startDate, totalWeeks);
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
-  const dateBoundsRef = useRef({ startDate, raceDate, totalWeeks });
-  dateBoundsRef.current = { startDate, raceDate, totalWeeks };
+  const dateBoundsRef = useRef({ startDate, raceDate, totalWeeks, thresholdHr });
+  dateBoundsRef.current = { startDate, raceDate, totalWeeks, thresholdHr };
   const completed = sessions.filter((s) => results[s.id]?.completed);
   const total = completed.reduce((a, s) => a + (results[s.id]?.km ?? 0), 0);
   const totalPlanned = sessions.reduce((a, s) => a + s.km, 0);
@@ -1310,6 +1318,7 @@ function Index() {
         snap.inbox.assignments,
         bounds.startDate,
         bounds.raceDate,
+        bounds.thresholdHr,
       );
       const existingAssignmentKeys = new Set(Object.keys(snap.inbox.assignments));
       const unresolvedPending = pending.filter((a) => !existingAssignmentKeys.has(activityKey(a)));
@@ -1320,7 +1329,12 @@ function Index() {
         const aKey = activityKey(act);
         if (isRunningType(act.type)) {
           const sessionId = assignments[aKey];
-          if (sessionId && nextResults[sessionId]?.source === "Garmin") {
+          const frozenHistorical =
+            sessionId &&
+            snap.results[sessionId]?.completed &&
+            snap.results[sessionId]?.thresholdHr !== undefined &&
+            snap.results[sessionId]?.thresholdHr !== bounds.thresholdHr;
+          if (sessionId && !frozenHistorical && nextResults[sessionId]?.source === "Garmin") {
             const detail = extractActivityDetail(act, snap.activityDetails[sessionId]);
             const prev = extractedDetails[sessionId];
             if (!prev) {
@@ -1480,6 +1494,7 @@ function Index() {
       target,
       bounds.startDate,
       bounds.totalWeeks,
+      bounds.thresholdHr,
     );
     const session = accepted.session;
     const cleanNotes = sanitizeSessionNotes(rawNotes);
@@ -1682,16 +1697,62 @@ function Index() {
       void fetchActivityDetailFromIntervals(target, false);
     }
   }
+  function freezeExistingResultsThreshold(prevThresholdHr: number) {
+    const currentResults = localSnapshotRef.current.results;
+    let changed = false;
+    const nextResults: Results = {};
+    const cloudUpdates: Array<[string, Result]> = [];
+    for (const [id, entry] of Object.entries(currentResults)) {
+      if (entry?.completed && entry.thresholdHr === undefined) {
+        const stamped: Result = { ...entry, thresholdHr: prevThresholdHr };
+        nextResults[id] = stamped;
+        cloudUpdates.push([id, stamped]);
+        changed = true;
+      } else {
+        nextResults[id] = entry;
+      }
+    }
+    if (!changed) return;
+    localSnapshotRef.current = { ...localSnapshotRef.current, results: nextResults };
+    setResults(nextResults);
+    try {
+      localStorage.setItem("sub4-results", JSON.stringify(nextResults));
+    } catch {
+      // ignore storage errors
+    }
+    if (user?.uid && user.emailVerified) {
+      const uid = user.uid;
+      for (const [id, stamped] of cloudUpdates) {
+        void saveSessionResultToCloud(uid, id, stamped).catch((err) =>
+          setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+        );
+      }
+    }
+  }
+  function parseDraftThresholdHr(fallbackThresholdHr: number): number {
+    const trimmed = thresholdHrDraft.trim();
+    if (!trimmed) return fallbackThresholdHr;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && parsed > 0
+      ? normalizeThresholdHr(parsed)
+      : fallbackThresholdHr;
+  }
   function saveProfileName(e: FormEvent) {
     e.preventDefault();
     const trimmed = profileNameDraft.trim();
     const nextCarbsGel = normalizeCarbsPerGel(carbsPerGelDraft);
     const nextCarbsHour = normalizeCarbsPerHour(carbsPerHourDraft);
+    const prevThresholdHr = normalizeThresholdHr(activeProfile.thresholdHr);
+    const nextThresholdHr = parseDraftThresholdHr(prevThresholdHr);
+    if (nextThresholdHr !== prevThresholdHr) {
+      freezeExistingResultsThreshold(prevThresholdHr);
+    }
     const nextProfile: RunnerProfile = {
       ...activeProfile,
       name: trimmed,
       carbsPerGel: nextCarbsGel,
       carbsPerHourTarget: nextCarbsHour,
+      thresholdHr: nextThresholdHr,
     };
     try {
       localStorage.setItem("sub4-profile", JSON.stringify(nextProfile));
@@ -1703,6 +1764,7 @@ function Index() {
     setProfileNameDraft(trimmed);
     setCarbsPerGelDraft(nextCarbsGel);
     setCarbsPerHourDraft(nextCarbsHour);
+    setThresholdHrDraft(String(nextThresholdHr));
     if (raceDayStrategy) {
       const updatedStrat: RaceDayStrategy = {
         ...raceDayStrategy,
@@ -1728,8 +1790,8 @@ function Index() {
     }
     setNotice(
       user
-        ? "Perfil y nutrición guardados en este navegador y en la nube."
-        : "Perfil y nutrición guardados en este navegador.",
+        ? "Perfil, nutrición y umbral guardados en este navegador y en la nube."
+        : "Perfil, nutrición y umbral guardados en este navegador.",
     );
   }
   function saveConfig(e: FormEvent) {
@@ -1738,17 +1800,24 @@ function Index() {
       const trimmedName = profileNameDraft.trim();
       const nextCarbsGel = normalizeCarbsPerGel(carbsPerGelDraft);
       const nextCarbsHour = normalizeCarbsPerHour(carbsPerHourDraft);
+      const prevThresholdHr = normalizeThresholdHr(activeProfile.thresholdHr);
+      const nextThresholdHr = parseDraftThresholdHr(prevThresholdHr);
       let updatedProfile: RunnerProfile | null = null;
       if (
         trimmedName !== activeProfile.name.trim() ||
         nextCarbsGel !== normalizeCarbsPerGel(activeProfile.carbsPerGel) ||
-        nextCarbsHour !== normalizeCarbsPerHour(activeProfile.carbsPerHourTarget)
+        nextCarbsHour !== normalizeCarbsPerHour(activeProfile.carbsPerHourTarget) ||
+        nextThresholdHr !== prevThresholdHr
       ) {
+        if (nextThresholdHr !== prevThresholdHr) {
+          freezeExistingResultsThreshold(prevThresholdHr);
+        }
         updatedProfile = {
           ...activeProfile,
           name: trimmedName,
           carbsPerGel: nextCarbsGel,
           carbsPerHourTarget: nextCarbsHour,
+          thresholdHr: nextThresholdHr,
         };
         localStorage.setItem("sub4-profile", JSON.stringify(updatedProfile));
         setProfile(updatedProfile);
@@ -1760,6 +1829,7 @@ function Index() {
       if (updatedProfile) {
         setCarbsPerGelDraft(nextCarbsGel);
         setCarbsPerHourDraft(nextCarbsHour);
+        setThresholdHrDraft(String(nextThresholdHr));
         if (raceDayStrategy) {
           const updatedStrat: RaceDayStrategy = {
             ...raceDayStrategy,
@@ -2003,6 +2073,7 @@ function Index() {
     setProfileNameDraft(payload.profile.name);
     setCarbsPerGelDraft(normalizeCarbsPerGel(payload.profile.carbsPerGel));
     setCarbsPerHourDraft(normalizeCarbsPerHour(payload.profile.carbsPerHourTarget));
+    setThresholdHrDraft(String(normalizeThresholdHr(payload.profile.thresholdHr)));
     setSelected(currentWeek(today, nextGen.startDate, nextGen.totalWeeks));
     setFilter("Todas");
     setReconfiguring(false);
@@ -2026,6 +2097,7 @@ function Index() {
     }
     setProfile(DEFAULT_SUB4_PROFILE);
     setProfileNameDraft(DEFAULT_SUB4_PROFILE.name);
+    setThresholdHrDraft(String(normalizeThresholdHr(DEFAULT_SUB4_PROFILE.thresholdHr)));
     setSelected(currentWeek(today, START, 21));
     setFilter("Todas");
     setReconfiguring(false);
@@ -2217,6 +2289,7 @@ function Index() {
               setProfileNameDraft(activeProfile.name);
               setCarbsPerGelDraft(effectiveCarbsPerGel);
               setCarbsPerHourDraft(effectiveCarbsPerHour);
+              setThresholdHrDraft(String(thresholdHr));
               setConfig(true);
             }}
           >
@@ -2822,6 +2895,9 @@ function Index() {
                               fallbackZones: r.zones,
                               source: r.source,
                               ...(r.notes ? { notes: r.notes } : {}),
+                              ...(r.thresholdHr !== undefined
+                                ? { thresholdHr: r.thresholdHr }
+                                : {}),
                             })
                         : undefined
                     }
@@ -2932,6 +3008,7 @@ function Index() {
             setProfileNameDraft(activeProfile.name);
             setCarbsPerGelDraft(effectiveCarbsPerGel);
             setCarbsPerHourDraft(effectiveCarbsPerHour);
+            setThresholdHrDraft(String(thresholdHr));
           }
           setConfig(open);
         }}
@@ -2940,8 +3017,8 @@ function Index() {
           <DialogHeader>
             <DialogTitle>Configuración y Perfil</DialogTitle>
             <DialogDescription>
-              Edita tu nombre, nutrición en geles, conecta Intervals.icu, reconfigura tu preparación
-              o haz copia de seguridad.
+              Edita tu nombre, nutrición en geles, umbral LTHR, conecta Intervals.icu, reconfigura
+              tu preparación o haz copia de seguridad.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={saveProfileName} className="dialog-form border-b border-border pb-4">
@@ -2998,9 +3075,27 @@ function Index() {
                 </select>
               </label>
             </div>
+            <label className="block">
+              Umbral LTHR (ppm)
+              <input
+                name="configThresholdHr"
+                type="number"
+                min={MIN_THRESHOLD_HR}
+                max={MAX_THRESHOLD_HR}
+                step={1}
+                value={thresholdHrDraft}
+                onChange={(e) => setThresholdHrDraft(e.target.value)}
+                placeholder={String(THRESHOLD)}
+                className="mt-1 w-full"
+              />
+              <span className="mt-1 block text-[11px] font-normal text-muted-foreground">
+                Solo se aplica a las próximas sesiones y a los entrenamientos que cargues después;
+                los ya cargados conservan su umbral original.
+              </span>
+            </label>
             <p className="text-[11px] text-muted-foreground">
               {user
-                ? "Tu nombre, pauta nutricional y plan se sincronizan automáticamente en tu cuenta en la nube."
+                ? "Tu nombre, pauta nutricional, umbral y plan se sincronizan automáticamente en tu cuenta en la nube."
                 : "Se guarda solo en este dispositivo. Inicia sesión en «Guardar en la nube» para mantenerlo en todos tus dispositivos."}
             </p>
           </form>
@@ -3180,13 +3275,23 @@ function Index() {
                   onSave={(r, nextType, nextGarminType, nextShoeId) => {
                     const sessionId = editing.id;
                     const prevResult = results[sessionId];
+                    const nextResult: Result = r.completed
+                      ? {
+                          ...r,
+                          thresholdHr:
+                            prevResult?.completed && prevResult.thresholdHr !== undefined
+                              ? prevResult.thresholdHr
+                              : thresholdHr,
+                        }
+                      : { ...r };
                     const resultChanged =
-                      !prevResult || JSON.stringify(prevResult) !== JSON.stringify(r);
+                      !prevResult || JSON.stringify(prevResult) !== JSON.stringify(nextResult);
                     if (resultChanged) {
-                      setResults((old) => ({ ...old, [sessionId]: r }));
+                      setResults((old) => ({ ...old, [sessionId]: nextResult }));
                       if (user?.uid && user.emailVerified) {
-                        void saveSessionResultToCloud(user.uid, sessionId, r).catch((err) =>
-                          setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
+                        void saveSessionResultToCloud(user.uid, sessionId, nextResult).catch(
+                          (err) =>
+                            setFatalCloudError(err instanceof Error ? err : new Error(String(err))),
                         );
                       }
                     }
@@ -3630,6 +3735,7 @@ function Index() {
             fallbackZones: r.zones,
             source: r.source,
             ...(r.notes ? { notes: r.notes } : {}),
+            ...(r.thresholdHr !== undefined ? { thresholdHr: r.thresholdHr } : {}),
           })
         }
         onInspectPlanSession={(s) => setInspectingPlan(s)}
@@ -3678,6 +3784,7 @@ function Index() {
             fallbackZones: r.zones,
             source: r.source,
             ...(r.notes ? { notes: r.notes } : {}),
+            ...(r.thresholdHr !== undefined ? { thresholdHr: r.thresholdHr } : {}),
           })
         }
         onGoToWeek={(week) => {
@@ -3920,7 +4027,9 @@ function SessionCard({
               <Heart className="!text-red-500" />
               <span>
                 Pulsaciones
-                <strong className={r?.hr ? `zone-text-${zone(r.hr, thresholdHr)}` : ""}>
+                <strong
+                  className={r?.hr ? `zone-text-${zone(r.hr, r.thresholdHr ?? thresholdHr)}` : ""}
+                >
                   {r?.hr || "—"}
                   <small> ppm</small>
                 </strong>

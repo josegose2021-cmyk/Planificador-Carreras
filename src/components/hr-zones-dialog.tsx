@@ -70,12 +70,15 @@ export function HrZonesDialog({
 }) {
   const hrZonesList = computeHrZones(thresholdHr);
   const bounds = computeHrZoneBounds(thresholdHr);
-  const hrsWithSession = sessions
+  const sessionHrEntries = sessions
     .map((s) => {
       const r = results[s.id];
-      return r?.completed && r.hr > 0 ? r.hr : 0;
+      return r?.completed && r.hr > 0
+        ? { hr: r.hr, thresholdHr: r.thresholdHr ?? bounds.lthr }
+        : null;
     })
-    .filter((hr) => hr > 0);
+    .filter((entry): entry is { hr: number; thresholdHr: number } => entry !== null);
+  const hrsWithSession = sessionHrEntries.map((entry) => entry.hr);
 
   const minHr = hrsWithSession.length ? Math.min(...hrsWithSession) : 0;
   const maxHr = hrsWithSession.length ? Math.max(...hrsWithSession) : 0;
@@ -85,7 +88,9 @@ export function HrZonesDialog({
   const markerPos = hrPositionInZonesBar(avgHr, bounds.lthr);
 
   const sessionStatsByZone = hrZonesList.map((meta) => {
-    const matchingHrs = hrsWithSession.filter((hr) => zone(hr, bounds.lthr) === meta.zone);
+    const matchingHrs = sessionHrEntries
+      .filter((entry) => zone(entry.hr, entry.thresholdHr) === meta.zone)
+      .map((entry) => entry.hr);
     const zoneSecs = zones[meta.zone - 1] ?? 0;
     const pct = zoneTotal > 0 ? Math.round((zoneSecs / zoneTotal) * 100) : 0;
     const sessionPct = hrsWithSession.length

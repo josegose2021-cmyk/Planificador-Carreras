@@ -317,7 +317,9 @@ export function MilestonesDialog({
                                 </div>
                                 <div
                                   className={`mt-0.5 text-sm font-bold ${
-                                    result.hr ? `zone-text-${zone(result.hr, thresholdHr)}` : ""
+                                    result.hr
+                                      ? `zone-text-${zone(result.hr, result.thresholdHr ?? thresholdHr)}`
+                                      : ""
                                   }`}
                                 >
                                   {result.hr ? `${result.hr} ppm` : "—"}

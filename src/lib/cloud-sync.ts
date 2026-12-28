@@ -109,6 +109,10 @@ function sanitizeZones(zones: number[]): number[] {
 
 export function toSessionResultFields(uid: string, sessionId: string, result: Result) {
   const cleanNotes = sanitizeSessionNotes(result.notes);
+  const cleanThresholdHr =
+    typeof result.thresholdHr === "number" && Number.isFinite(result.thresholdHr)
+      ? clamp(Math.round(result.thresholdHr), 100, 230)
+      : undefined;
   return {
     ownerId: uid,
     sessionId: sessionId.slice(0, 128),
@@ -120,11 +124,17 @@ export function toSessionResultFields(uid: string, sessionId: string, result: Re
     completed: Boolean(result.completed),
     source: result.source === "Garmin" ? "Garmin" : "manual",
     ...(cleanNotes ? { notes: cleanNotes } : {}),
+    ...(cleanThresholdHr !== undefined ? { thresholdHr: cleanThresholdHr } : {}),
   };
 }
 
 export function parseSessionResultDoc(data: Record<string, unknown>): Result {
   const notes = sanitizeSessionNotes(data["notes"]);
+  const rawThreshold = Number(data["thresholdHr"]);
+  const thresholdHr =
+    data["thresholdHr"] !== undefined && Number.isFinite(rawThreshold) && rawThreshold > 0
+      ? clamp(Math.round(rawThreshold), 100, 230)
+      : undefined;
   return {
     km: roundTo2Decimals(Number(data["km"] ?? 0)),
     seconds: Math.round(Number(data["seconds"] ?? 0)),
@@ -134,6 +144,7 @@ export function parseSessionResultDoc(data: Record<string, unknown>): Result {
     completed: Boolean(data["completed"]),
     source: data["source"] === "Garmin" ? "Garmin" : "manual",
     ...(notes ? { notes } : {}),
+    ...(thresholdHr !== undefined ? { thresholdHr } : {}),
   };
 }
 

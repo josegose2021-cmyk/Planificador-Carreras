@@ -65,6 +65,7 @@ export interface Result {
   completed: boolean;
   source: "manual" | "Garmin";
   notes?: string;
+  thresholdHr?: number;
 }
 export type Results = Record<string, Result>;
 export type Moves = Record<string, string>;
@@ -219,6 +220,14 @@ export const DEFAULT_TRAINING_DAYS: Record<SessionsPerWeek, WeekdayIndex[]> = {
 export const START = "2026-11-30";
 export const RACE = "2027-04-25";
 export const THRESHOLD = 166;
+export const MIN_THRESHOLD_HR = 100;
+export const MAX_THRESHOLD_HR = 230;
+export function normalizeThresholdHr(value?: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return THRESHOLD;
+  }
+  return Math.max(MIN_THRESHOLD_HR, Math.min(MAX_THRESHOLD_HR, Math.round(value)));
+}
 export const DEFAULT_SUB4_PROFILE: RunnerProfile = {
   name: "",
   raceName: "Maratón Rock´n´Roll Madrid",
@@ -394,6 +403,9 @@ export function migrateResults(results: Results, sessions: Session[] = plan): Re
       seconds: Math.round(value.seconds || 0),
       hr: Math.round(value.hr || 0),
       cadence: Math.round(value.cadence || 0),
+      ...(typeof value.thresholdHr === "number" && Number.isFinite(value.thresholdHr)
+        ? { thresholdHr: normalizeThresholdHr(value.thresholdHr) }
+        : {}),
     };
   }
   return next;
@@ -1068,13 +1080,25 @@ export function generateTrainingPlan(
   if (isDefaultExampleProfile(profile)) {
     return finalize({
       profile,
-      plan,
+      plan:
+        thresholdHr === THRESHOLD
+          ? plan
+          : plan.map((s) => ({
+              ...s,
+              goal: s.goal
+                .replace(/134–148 ppm/g, `${bounds.z2Min}–${bounds.z2Max} ppm`)
+                .replace(/149–154 ppm/g, `${bounds.z3Min}–${bounds.z3Max} ppm`)
+                .replace(/138–152 ppm/g, `${bounds.z2Min + 4}–${bounds.z3Max - 2} ppm`)
+                .replace(/<138 ppm/g, `<${Math.max(bounds.z1Max, bounds.z2Min + 2)} ppm`)
+                .replace(/<140 ppm/g, `<${Math.max(bounds.z1Max + 2, bounds.z2Min + 4)} ppm`)
+                .replace(/<142 ppm/g, `<${Math.max(bounds.z1Max + 4, bounds.z2Min + 6)} ppm`),
+            })),
       weekLabels,
       milestones: [...milestones],
       startDate: START,
       raceDate: RACE,
       totalWeeks: 21,
-      thresholdHr: THRESHOLD,
+      thresholdHr,
       paces,
       hrZones,
     });
@@ -1522,8 +1546,16 @@ export interface ActivityDetail {
   route?: RoutePoint[];
 }
 export type ActivityDetails = Record<string, ActivityDetail>;
-export function matchActivities(activities: Activity[], sessions: Session[] = plan): Results {
+export function matchActivities(
+  activities: Activity[],
+  sessions: Session[] = plan,
+  thresholdHr?: number,
+): Results {
   const matched: Results = {};
+  const snapshotThreshold =
+    typeof thresholdHr === "number" && Number.isFinite(thresholdHr)
+      ? normalizeThresholdHr(thresholdHr)
+      : undefined;
   for (const a of activities) {
     const date = a.start_date_local.slice(0, 10);
     const session = sessions.find((s) => s.date === date);
@@ -1536,6 +1568,7 @@ export function matchActivities(activities: Activity[], sessions: Session[] = pl
       zones: (a.icu_hr_zone_times ?? []).map((z) => Math.round(typeof z === "number" ? z : z.secs)),
       completed: true,
       source: "Garmin",
+      ...(snapshotThreshold !== undefined ? { thresholdHr: snapshotThreshold } : {}),
     };
     const old = matched[session.id];
     if (old) {
@@ -1641,6 +1674,7 @@ export function reconcileActivities(
   assignments: ActivityAssignments,
   startDate = START,
   raceDate = RACE,
+  thresholdHr?: number,
 ) {
   const next = { ...assignments };
   const pending: Activity[] = [];
@@ -1675,7 +1709,7 @@ export function reconcileActivities(
   const matched: Results = {};
   for (const session of sessions) {
     const group = grouped.get(session.id);
-    if (group) Object.assign(matched, matchActivities(group, [session]));
+    if (group) Object.assign(matched, matchActivities(group, [session], thresholdHr));
   }
   return { matched, pending, assignments: next };
 }
@@ -1702,6 +1736,7 @@ export function acceptActivity(
   target: Session | null,
   startDate = START,
   totalWeeks = 21,
+  thresholdHr?: number,
 ) {
   const session = target ?? extraSession(activity, startDate, totalWeeks);
   const assignments = { ...inbox.assignments };
@@ -1713,7 +1748,11 @@ export function acceptActivity(
   assignments[activityKey(activity)] = session.id;
   return {
     session,
-    results: matchActivities([{ ...activity, start_date_local: session.date }], [session]),
+    results: matchActivities(
+      [{ ...activity, start_date_local: session.date }],
+      [session],
+      thresholdHr,
+    ),
     inbox: {
       extras: target ? inbox.extras : [...inbox.extras, session],
       assignments,
@@ -1724,10 +1763,24 @@ export function acceptActivity(
 export function mergeSynced(old: Results, synced: Results): Results {
   const next = { ...old };
   for (const [id, r] of Object.entries(synced)) {
-    if (old[id]?.source !== "manual" || !old[id]?.completed) {
-      const prevNotes = sanitizeSessionNotes(old[id]?.notes);
-      next[id] = prevNotes && !r.notes ? { ...r, notes: prevNotes } : r;
+    const existing = old[id];
+    if (existing?.source === "manual" && existing.completed) continue;
+    if (
+      existing?.completed &&
+      existing.thresholdHr !== undefined &&
+      r.thresholdHr !== undefined &&
+      existing.thresholdHr !== r.thresholdHr
+    ) {
+      continue;
     }
+    const prevNotes = sanitizeSessionNotes(existing?.notes);
+    next[id] = {
+      ...r,
+      ...(prevNotes && !r.notes ? { notes: prevNotes } : {}),
+      ...(r.thresholdHr === undefined && existing?.thresholdHr !== undefined
+        ? { thresholdHr: existing.thresholdHr }
+        : {}),
+    };
   }
   return next;
 }

@@ -135,7 +135,7 @@ service cloud.firestore {
 
     function isValidSessionResult(data) {
       return data.keys().hasAll(['ownerId', 'sessionId', 'km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerId', 'sessionId', 'km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'notes', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'sessionId', 'km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'notes', 'thresholdHr', 'updatedAt']) &&
         data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 &&
         data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
         data.km is number && data.km >= 0 && data.km <= 300 &&
@@ -146,6 +146,7 @@ service cloud.firestore {
         data.completed is bool &&
         data.source in ['manual', 'Garmin'] &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('thresholdHr' in data) || (data.thresholdHr is number && data.thresholdHr >= 100 && data.thresholdHr <= 230)) &&
         data.updatedAt is timestamp;
     }
 
@@ -414,7 +415,7 @@ service cloud.firestore {
           incoming().ownerId == existing().ownerId &&
           incoming().sessionId == existing().sessionId &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'notes', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['km', 'seconds', 'hr', 'cadence', 'zones', 'completed', 'source', 'notes', 'thresholdHr', 'updatedAt']);
         allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(docId);
       }
 
