@@ -1,17 +1,13 @@
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
-
-// Your web app's Firebase configuration
-const firebaseConfig = {
-  apiKey: "AIzaSyCEYCgsbCA55xMMi6tW76Wo2hG_hxuFtHE",
-  authDomain: "fast-magnet-jpjks.firebaseapp.com",
-  projectId: "fast-magnet-jpjks",
-  storageBucket: "fast-magnet-jpjks.firebasestorage.app",
-  messagingSenderId: "997361790910",
-  appId: "1:997361790910:web:dc45526e8bc03d20bc53ef"
-};
-
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
+{
+  "projectId": "fast-magnet-jpjks",
+  "appId": "1:997361790910:web:dc45526e8bc03d20bc53ef",
+  "apiKey": "AIzaSyCEYCgsbCA55xMMi6tW76Wo2hG_hxufTHE",
+  "authDomain": ""fast-magnet-jpjks.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-roadtosub4hmarat-349dcfe2-e20d-414e-8c97-a792f23baa89",
+  "storageBucket": "fast-magnet-jpjks.firebasestorage.app",
+  "messagingSenderId": "997361790910",
+  "measurementId": "",
+  "oAuthClientId": "997361790910-m8m3gag5hmpb7olh9umqn4mkftjdb83d.apps.googleusercontent.com
+",
+  "recaptchaSiteKey": ""
+}
