@@ -828,6 +828,39 @@ interface ServerGeminiResponse {
   error?: string;
 }
 
+const COACH_RETRYABLE_STATUSES = new Set([502, 503, 504]);
+const COACH_RETRY_BASE_DELAY_MS = 1200;
+const COACH_MAX_ATTEMPTS = 2;
+
+function waitForCoachRetry(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function isRetryableCoachFailure(status: number, errorText: string | undefined): boolean {
+  if (!COACH_RETRYABLE_STATUSES.has(status)) return false;
+  // Un modelo inexistente o sin permisos no se arregla reintentando.
+  if (status === 502 && errorText) {
+    return !/modelo de Gemini|clave de Gemini|no es válida|no tiene permisos|no está disponible/i.test(
+      errorText,
+    );
+  }
+  return true;
+}
+
 async function postCoachAiRequest(
   payload: { prompt: string; history?: CoachChatMessage[] },
   signal?: AbortSignal,
@@ -855,38 +888,47 @@ async function postCoachAiRequest(
       ? { prompt: payload.prompt, history: payload.history }
       : { prompt: payload.prompt };
 
-  let response: Response;
-  try {
-    response = await fetch(GEMINI_ANALYZE_ENDPOINT, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(requestBody),
-      ...(signal ? { signal } : {}),
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw err;
+  for (let attempt = 1; attempt <= COACH_MAX_ATTEMPTS; attempt += 1) {
+    let response: Response;
+    try {
+      response = await fetch(GEMINI_ANALYZE_ENDPOINT, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(requestBody),
+        ...(signal ? { signal } : {}),
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw err;
+      }
+      throw new Error(
+        "No se pudo conectar con el servidor del Coach IA. Revisa tu conexión e inténtalo de nuevo.",
+      );
     }
-    throw new Error(
-      "No se pudo conectar con el servidor del Coach IA. Revisa tu conexión e inténtalo de nuevo.",
-    );
-  }
 
-  const data = (await response.json().catch(() => null)) as ServerGeminiResponse | null;
+    const data = (await response.json().catch(() => null)) as ServerGeminiResponse | null;
 
-  if (!response.ok) {
-    if (!data?.error && (response.status === 404 || response.status === 405)) {
-      throw new Error(COACH_AI_DISABLED_MESSAGE);
+    if (!response.ok) {
+      const message = data?.error || `No se pudo generar el análisis de IA (${response.status}).`;
+      if (attempt < COACH_MAX_ATTEMPTS && isRetryableCoachFailure(response.status, data?.error)) {
+        await waitForCoachRetry(COACH_RETRY_BASE_DELAY_MS * attempt, signal);
+        continue;
+      }
+      if (!data?.error && (response.status === 404 || response.status === 405)) {
+        throw new Error(COACH_AI_DISABLED_MESSAGE);
+      }
+      throw new Error(message);
     }
-    throw new Error(data?.error || `No se pudo generar el análisis de IA (${response.status}).`);
+
+    const text = data?.text?.trim() ?? "";
+    if (!text) {
+      throw new Error("El servidor no devolvió texto en la respuesta. Inténtalo de nuevo.");
+    }
+
+    return text;
   }
 
-  const text = data?.text?.trim() ?? "";
-  if (!text) {
-    throw new Error("El servidor no devolvió texto en la respuesta. Inténtalo de nuevo.");
-  }
-
-  return text;
+  throw new Error("No se pudo generar el análisis de IA en el servidor. Inténtalo de nuevo.");
 }
 
 export async function requestGeminiCoachAnalysis(params: {
