@@ -1,6 +1,6 @@
 {
-  "name": "Road to Sub-4H Maratón",
-  "description": "Plan de entrenamiento de 21 semanas para maratón sub-4h, sesiones, zonas cardíacas y sincronización con Intervals.icu.",
+  "name": "Planificador Carreras",
+  "description": "Planificador de carreras: plan de entrenamiento de 21 semanas para maratón sub-4h, sesiones, zonas cardíacas y sincronización con Intervals.icu.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

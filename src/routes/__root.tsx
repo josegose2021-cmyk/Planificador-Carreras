@@ -88,17 +88,19 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { name: "apple-mobile-web-app-title", content: "Planificador" },
-      { title: "Maratón Rock´n´Roll Madrid" },
+      { name: "apple-mobile-web-app-title", content: "Planificador Carreras" },
+      { title: "Planificador Carreras · Tu plan de entrenamiento" },
       {
         name: "description",
-        content: "Tu plan de entrenamiento para un maratón en menos de cuatro horas.",
+        content:
+          "Planificador de carreras: tu plan de entrenamiento para un maratón en menos de cuatro horas.",
       },
       { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Maratón Rock´n´Roll Madrid" },
+      { property: "og:title", content: "Planificador Carreras" },
       {
         property: "og:description",
-        content: "Tu plan de entrenamiento para un maratón en menos de cuatro horas.",
+        content:
+          "Planificador de carreras: tu plan de entrenamiento para un maratón en menos de cuatro horas.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

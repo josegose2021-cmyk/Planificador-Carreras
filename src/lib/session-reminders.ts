@@ -261,7 +261,7 @@ export async function showTestReminder(
     : "Los recordatorios de sesiones están activos.";
   await showReminderNotification({
     key: `test:${now.getTime()}`,
-    title: "Planificador de carreras · Recordatorios activos",
+    title: "Planificador Carreras · Recordatorios activos",
     body,
     url: "./",
   });

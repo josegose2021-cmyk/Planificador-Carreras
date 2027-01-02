@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Planificador Maratón Sub-4H",
-  "short_name": "Planificador",
-  "description": "Plan de entrenamiento de 21 semanas para maratón sub-4h, sesiones, zonas cardíacas y sincronización con Garmin a través de Intervals.icu.",
+  "name": "Planificador Carreras",
+  "short_name": "Planificador Carreras",
+  "description": "Planificador de carreras: plan de entrenamiento de 21 semanas para maratón sub-4h, sesiones, zonas cardíacas y sincronización con Garmin a través de Intervals.icu.",
   "lang": "es",
   "dir": "ltr",
   "start_url": "./",

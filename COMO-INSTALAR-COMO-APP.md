@@ -8,7 +8,7 @@ La web ya se puede instalar como **PWA** (aplicación web progresiva) desde el n
 - **iPhone / iPad (Safari):** abre la web, pulsa **Compartir** (icono de cuadrado con flecha) → *Añadir a pantalla de inicio* → *Añadir*. En iOS las notificaciones solo funcionan si la app está instalada en la pantalla de inicio.
 - **Ordenador (Chrome / Edge):** pulsa **«Instalar app»** en la cabecera o en el menú del navegador. En Firefox/Safari de escritorio suele ofrecerse *Añadir a la pantalla de inicio* o *Archivo → Añadir al Dock*.
 
-La app instalada usa el icono y el nombre **Planificador**.
+La app instalada usa el icono y el nombre **Planificador Carreras**.
 
 ## Recordatorios de sesiones
 

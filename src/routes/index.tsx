@@ -207,13 +207,13 @@ const COVER_IMAGE_URL = `${import.meta.env.BASE_URL}images/marathon-road.jpg`;
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Maratón Rock´n´Roll Madrid · Mi entrenamiento" },
+      { title: "Planificador Carreras · Mi entrenamiento" },
       {
         name: "description",
         content:
-          "Tu camino al maratón en menos de cuatro horas. Plan de 21 semanas, sesiones, zonas cardíacas y sincronización con Garmin a través de Intervals.icu.",
+          "Planificador de carreras: tu camino al maratón en menos de cuatro horas. Plan de 21 semanas, sesiones, zonas cardíacas y sincronización con Garmin a través de Intervals.icu.",
       },
-      { property: "og:title", content: "Maratón Rock´n´Roll Madrid" },
+      { property: "og:title", content: "Planificador Carreras" },
       {
         property: "og:description",
         content: "21 semanas. Un objetivo. Tu preparación para el 25 de abril de 2027.",
