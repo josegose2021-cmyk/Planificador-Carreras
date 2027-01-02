@@ -17,6 +17,7 @@ import {
   Flag,
   Footprints,
   Heart,
+  ListChecks,
   LoaderCircle,
   LogOut,
   MessageCircle,
@@ -60,6 +61,7 @@ import { RaceDayDialog } from "@/components/race-day-dialog";
 import { WeeklyShareDialog } from "@/components/weekly-share-dialog";
 import { CoachAnalysisCard } from "@/components/coach-analysis-card";
 import { CoachChat } from "@/components/coach-chat";
+import { CoachPlanAdjustmentsPanel } from "@/components/coach-plan-adjustments";
 import {
   SeasonalAmbientOverlay,
   SeasonalBannerPhoto,
@@ -83,6 +85,12 @@ import {
   type CoachAnalysesMap,
   type SavedCoachAnalysis,
 } from "@/lib/gemini-coach";
+import {
+  applyCoachAdjustmentProposals,
+  buildCoachPlanAdjustmentPrompt,
+  requestCoachPlanAdjustments,
+  type CoachPlanAdjustmentProposal,
+} from "@/lib/coach-adjustments";
 import { isLegacyDefaultShoes, resolveShoeForSession, type Shoe } from "@/lib/shoes";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import {
@@ -340,8 +348,23 @@ function Index() {
     error: "",
   });
   const [chatOpen, setChatOpen] = useState(false);
+  const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
+  const [adjustmentsState, setAdjustmentsState] = useState<{
+    loading: boolean;
+    error: string;
+    summary: string;
+    proposals: CoachPlanAdjustmentProposal[];
+    rejectedCount: number;
+  }>({
+    loading: false,
+    error: "",
+    summary: "",
+    proposals: [],
+    rejectedCount: 0,
+  });
   const weekCoachAbortRef = useRef<AbortController | null>(null);
   const globalCoachAbortRef = useRef<AbortController | null>(null);
+  const adjustmentsAbortRef = useRef<AbortController | null>(null);
 
   const resetLocalTrainingState = useCallback(() => {
     setProfile(null);
@@ -364,6 +387,15 @@ function Index() {
     setDismissedWeekCoach({});
     setWeekCoachState({ open: false, week: 1, loading: false, text: "", error: "" });
     setChatOpen(false);
+    adjustmentsAbortRef.current?.abort();
+    setAdjustmentsOpen(false);
+    setAdjustmentsState({
+      loading: false,
+      error: "",
+      summary: "",
+      proposals: [],
+      rejectedCount: 0,
+    });
     setCachedJosePlan(false);
     setSelected(currentWeek(getTodayString()));
     setFilter("Todas");
@@ -1981,6 +2013,149 @@ function Index() {
       });
     }
   }
+  async function handleProposeAdjustments() {
+    if (!COACH_AI_ENABLED) return;
+    adjustmentsAbortRef.current?.abort();
+    const controller = new AbortController();
+    adjustmentsAbortRef.current = controller;
+    setAdjustmentsOpen(true);
+    setAdjustmentsState({
+      loading: true,
+      error: "",
+      summary: "",
+      proposals: [],
+      rejectedCount: 0,
+    });
+    try {
+      const prompt = buildCoachPlanAdjustmentPrompt({
+        profile: activeProfile,
+        raceTitle: raceDisplayTitle,
+        today,
+        startDate,
+        totalWeeks,
+        sessions,
+        results,
+        crossTraining,
+        activityDetails,
+        milestones: activeMilestones,
+        planOverrides,
+      });
+      const parsed = await requestCoachPlanAdjustments({
+        prompt,
+        context: { today, raceDate, sessions, results },
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setAdjustmentsState({
+          loading: false,
+          error: "",
+          summary: parsed.summary,
+          proposals: parsed.proposals,
+          rejectedCount: parsed.rejectedCount,
+        });
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setAdjustmentsState({
+        loading: false,
+        error: err instanceof Error ? err.message : "No se pudieron proponer ajustes para el plan.",
+        summary: "",
+        proposals: [],
+        rejectedCount: 0,
+      });
+    }
+  }
+  function closeAdjustmentsPanel() {
+    adjustmentsAbortRef.current?.abort();
+    setAdjustmentsOpen(false);
+    setAdjustmentsState((prev) => ({ ...prev, loading: false }));
+  }
+  function handleApplyCoachAdjustments(selected: readonly CoachPlanAdjustmentProposal[]) {
+    if (selected.length === 0) return;
+    const result = applyCoachAdjustmentProposals({
+      activePlan,
+      sessions,
+      moves,
+      typeOverrides,
+      planOverrides,
+      proposals: selected,
+      gelsForSession: (session) => {
+        const breakdown = sessionBreakdown(session, {
+          totalWeeks,
+          weekLabels: activeWeekLabels,
+          thresholdHr,
+          targetSeconds,
+          milestones: activeMilestones,
+          ...(activeProfile.modality !== undefined ? { modality: activeProfile.modality } : {}),
+          ...(activeProfile.elevationGain !== undefined
+            ? { elevationGain: activeProfile.elevationGain }
+            : {}),
+          carbsPerGel: effectiveCarbsPerGel,
+          carbsPerHourTarget: effectiveCarbsPerHour,
+        });
+        return breakdown.nutrition.gels;
+      },
+    });
+    if (result.appliedCount === 0) return;
+
+    setMoves(result.moves);
+    setTypeOverrides(result.typeOverrides);
+    setPlanOverrides(result.planOverrides);
+
+    const cloudUid = user?.uid && user.emailVerified ? user.uid : null;
+    if (cloudUid) {
+      const uid = cloudUid;
+      const reportErr = (err: unknown) =>
+        setFatalCloudError(err instanceof Error ? err : new Error(String(err)));
+      for (const change of result.cloudChanges) {
+        if (change.moveDate !== undefined) {
+          if (change.moveDate === null) {
+            void deleteSessionMoveFromCloud(uid, change.sessionId).catch(reportErr);
+          } else {
+            void saveSessionMoveToCloud(uid, change.sessionId, change.moveDate).catch(reportErr);
+          }
+        }
+        if (change.type !== undefined) {
+          if (change.type === null) {
+            void deleteSessionTypeFromCloud(uid, change.sessionId).catch(reportErr);
+          } else {
+            void saveSessionTypeToCloud(uid, change.sessionId, change.type).catch(reportErr);
+          }
+        }
+        if (change.planOverride !== undefined) {
+          if (change.planOverride === null) {
+            void deleteSessionPlanOverrideFromCloud(uid, change.sessionId).catch(reportErr);
+          } else {
+            void saveSessionPlanOverrideToCloud(uid, change.sessionId, change.planOverride).catch(
+              reportErr,
+            );
+          }
+        }
+      }
+    }
+
+    const appliedIds = new Set(selected.map((proposal) => proposal.sessionId));
+    setAdjustmentsState((prev) => ({
+      ...prev,
+      proposals: prev.proposals.filter((proposal) => !appliedIds.has(proposal.sessionId)),
+    }));
+    const count = result.appliedCount;
+    setNotice(
+      `${count === 1 ? "Ajuste aplicado" : `${count} ajustes aplicados`} al plan${
+        cloudUid ? " y guardado en la nube" : " en este navegador"
+      }.`,
+    );
+  }
+  function handleDismissCoachAdjustments(dismissed: readonly CoachPlanAdjustmentProposal[]) {
+    if (dismissed.length === 0) return;
+    const dismissedIds = new Set(dismissed.map((proposal) => proposal.sessionId));
+    setAdjustmentsState((prev) => ({
+      ...prev,
+      proposals: prev.proposals.filter((proposal) => !dismissedIds.has(proposal.sessionId)),
+    }));
+    setNotice(dismissed.length === 1 ? "Propuesta descartada." : "Propuestas descartadas.");
+  }
   function handleOnboardingComplete(payload: {
     profile: RunnerProfile;
     athleteId: string;
@@ -2447,6 +2622,22 @@ function Index() {
               <Button
                 type="button"
                 variant="secondary"
+                data-testid="coach-adjustments-btn"
+                onClick={() => void handleProposeAdjustments()}
+                disabled={!COACH_AI_ENABLED || adjustmentsState.loading}
+                title={COACH_AI_ENABLED ? undefined : COACH_AI_DISABLED_MESSAGE}
+                className="h-9 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 text-xs font-semibold text-primary hover:bg-primary/25"
+              >
+                {adjustmentsState.loading ? (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                ) : (
+                  <ListChecks className="size-3.5" />
+                )}
+                {adjustmentsState.loading ? "Revisando plan…" : "Proponer ajustes"}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
                 onClick={() => setWrappedOpen(true)}
                 className="h-9 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 text-xs font-semibold text-primary hover:bg-primary/25"
               >
@@ -2639,6 +2830,22 @@ function Index() {
                     question,
                   })
                 }
+              />
+            </div>
+          )}
+          {adjustmentsOpen && (
+            <div className="mt-4" data-testid="coach-adjustments-container">
+              <CoachPlanAdjustmentsPanel
+                loading={adjustmentsState.loading}
+                error={adjustmentsState.error}
+                summary={adjustmentsState.summary}
+                proposals={adjustmentsState.proposals}
+                rejectedCount={adjustmentsState.rejectedCount}
+                sessions={sessions}
+                onRetry={() => void handleProposeAdjustments()}
+                onClose={closeAdjustmentsPanel}
+                onApply={handleApplyCoachAdjustments}
+                onDismiss={handleDismissCoachAdjustments}
               />
             </div>
           )}
