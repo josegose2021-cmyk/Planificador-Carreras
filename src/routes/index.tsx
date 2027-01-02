@@ -62,6 +62,7 @@ import { WeeklyShareDialog } from "@/components/weekly-share-dialog";
 import { CoachAnalysisCard } from "@/components/coach-analysis-card";
 import { CoachChat } from "@/components/coach-chat";
 import { CoachPlanAdjustmentsPanel } from "@/components/coach-plan-adjustments";
+import { InstallAppButton, PwaPanel } from "@/components/pwa-panel";
 import {
   SeasonalAmbientOverlay,
   SeasonalBannerPhoto,
@@ -91,6 +92,7 @@ import {
   requestCoachPlanAdjustments,
   type CoachPlanAdjustmentProposal,
 } from "@/lib/coach-adjustments";
+import { dispatchSessionReminders, loadReminderSettings } from "@/lib/session-reminders";
 import { isLegacyDefaultShoes, resolveShoeForSession, type Shoe } from "@/lib/shoes";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import {
@@ -320,6 +322,7 @@ function Index() {
   const [cloudSynced, setCloudSynced] = useState(false);
   const [fatalCloudError, setFatalCloudError] = useState<Error | null>(null);
   const [config, setConfig] = useState(false);
+  const [remindersEnabled, setRemindersEnabled] = useState(false);
   const [athlete, setAthlete] = useState("");
   const [key, setKey] = useState("");
   const [syncing, setSyncing] = useState(false);
@@ -1289,6 +1292,29 @@ function Index() {
       ),
     [activePlan, moves, planOverrides, inbox.extras, typeOverrides],
   );
+  useEffect(() => {
+    setRemindersEnabled(loadReminderSettings().enabled);
+  }, []);
+
+  useEffect(() => {
+    if (!remindersEnabled || typeof window === "undefined") return;
+    const run = () => {
+      void dispatchSessionReminders(sessions, results);
+    };
+    run();
+    const intervalId = window.setInterval(run, 30_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") run();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", run);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", run);
+    };
+  }, [remindersEnabled, sessions, results]);
+
   const plannedById = useMemo(() => new Map(activePlan.map((s) => [s.id, s])), [activePlan]);
   const actualWeek = currentWeek(today, startDate, totalWeeks);
   const sessionsRef = useRef(sessions);
@@ -2466,6 +2492,7 @@ function Index() {
               <span>{authBusy ? "Conectando…" : "Guardar en la nube"}</span>
             </Button>
           )}
+          <InstallAppButton />
           <Button
             variant="ghost"
             className="config-button"
@@ -3496,6 +3523,13 @@ function Index() {
               </label>
             </div>
           </div>
+
+          <PwaPanel
+            remindersEnabled={remindersEnabled}
+            onRemindersChange={setRemindersEnabled}
+            sessions={sessions}
+            results={results}
+          />
         </DialogContent>
       </Dialog>
       <Dialog

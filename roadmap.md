@@ -12,3 +12,5 @@
 - [x] Restaurar «Maratón» en verde corporativo.
 - [x] Añadir Entrenamiento Cruzado y Extras: sincronización separada, resumen, filtros y registro manual sin notas; comprobado con actividades de prueba, edición persistente y vistas de ordenador y móvil.
 - [ ] Organizar extras por las 21 semanas, mostrando la actual por defecto y conservando el resumen acumulado.
+- [x] Instalar como app (PWA) con manifest, iconos, service worker y caché básica sin conexión.
+- [x] Recordatorios de sesiones con notificaciones (víspera a las 20:00 y mismo día a las 08:00), activables desde Configuración.
