@@ -16,7 +16,7 @@ function renderInlineBold(text: string): ReactNode[] {
   });
 }
 
-function FormattedCoachText({ content }: { content: string }) {
+export function CoachFormattedText({ content }: { content: string }) {
   const lines = content
     .split(/\r?\n/)
     .map((l) => l.trimEnd())
@@ -137,7 +137,7 @@ export function CoachAnalysisCard({
           )}
         </div>
       ) : (
-        <FormattedCoachText content={text} />
+        <CoachFormattedText content={text} />
       )}
     </section>
   );

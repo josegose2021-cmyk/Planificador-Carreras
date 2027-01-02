@@ -5,6 +5,7 @@ import {
   computeHrZones,
   computePreparationWrappedSummary,
   computeTrainingPaces,
+  currentWeek,
   daysToRace,
   duration,
   getWeekStrengthTransferRecommendation,
@@ -455,15 +456,272 @@ export function buildGlobalPlanCoachPrompt(input: GlobalPlanCoachPromptInput): s
   return lines.join("\n");
 }
 
+export interface CoachChatMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export const MAX_COACH_CHAT_QUESTION_LENGTH = 500;
+export const MAX_COACH_CHAT_MESSAGE_LENGTH = 6000;
+export const MAX_COACH_CHAT_STORED_MESSAGES = 40;
+export const MAX_COACH_CHAT_HISTORY_SENT = 10;
+export const MAX_COACH_CHAT_HISTORY_TEXT = 2000;
+
+export const COACH_CHAT_SUGGESTIONS: readonly string[] = [
+  "¿Cómo voy hacia el objetivo?",
+  "¿Por qué voy alto de pulso?",
+  "¿Ajusto la tirada larga de esta semana?",
+  "¿Qué hago las últimas 48 h antes de la carrera?",
+];
+
+export function coachChatStorageKey(userId?: string | null): string {
+  const clean = typeof userId === "string" ? userId.trim().slice(0, 128) : "";
+  return clean ? `sub4-coach-chat:${clean}` : "sub4-coach-chat:anon";
+}
+
+export function sanitizeCoachChatHistory(raw: unknown): CoachChatMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CoachChatMessage[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const rawRole = obj["role"];
+    const role: "user" | "assistant" | null =
+      rawRole === "user" ? "user" : rawRole === "assistant" ? "assistant" : null;
+    const text = typeof obj["text"] === "string" ? obj["text"].trim() : "";
+    if (!role || !text) continue;
+    out.push({
+      role,
+      text: text.slice(0, role === "user" ? MAX_COACH_CHAT_QUESTION_LENGTH : MAX_COACH_CHAT_MESSAGE_LENGTH),
+    });
+  }
+  return out.slice(-MAX_COACH_CHAT_STORED_MESSAGES);
+}
+
+export function parseStoredCoachChat(raw: string | null): CoachChatMessage[] {
+  if (!raw) return [];
+  try {
+    return sanitizeCoachChatHistory(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function appendCoachChatMessage(
+  messages: readonly CoachChatMessage[],
+  message: CoachChatMessage,
+): CoachChatMessage[] {
+  return sanitizeCoachChatHistory([...messages, { role: message.role, text: message.text }]);
+}
+
+export function buildCoachChatHistoryPayload(
+  messages: readonly CoachChatMessage[],
+): CoachChatMessage[] {
+  return sanitizeCoachChatHistory(messages)
+    .slice(-MAX_COACH_CHAT_HISTORY_SENT)
+    .map((message) => ({
+      role: message.role,
+      text: message.text.slice(0, MAX_COACH_CHAT_HISTORY_TEXT),
+    }));
+}
+
+export function sanitizeCoachChatQuestion(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw.trim().slice(0, MAX_COACH_CHAT_QUESTION_LENGTH);
+}
+
+export interface CoachChatPromptInput {
+  profile: RunnerProfile;
+  raceTitle: string;
+  today: string;
+  startDate: string;
+  totalWeeks: number;
+  sessions: Session[];
+  results: Results;
+  crossTraining: CrossTraining[];
+  activityDetails: ActivityDetails;
+  milestones: readonly MilestoneSpec[];
+  planOverrides: SessionPlanOverrides;
+  question: string;
+}
+
+export function buildCoachChatPrompt(input: CoachChatPromptInput): string {
+  const wrapped = computePreparationWrappedSummary({
+    runnerName: input.profile.name,
+    raceTitle: input.raceTitle,
+    raceDate: input.profile.raceDate,
+    targetTime: input.profile.targetTime,
+    today: input.today,
+    startDate: input.startDate,
+    totalWeeks: input.totalWeeks,
+    sessions: input.sessions,
+    results: input.results,
+    crossTraining: input.crossTraining,
+    activityDetails: input.activityDetails,
+    ...(input.profile.carbsPerGel !== undefined
+      ? { carbsPerGel: input.profile.carbsPerGel }
+      : {}),
+    ...(input.profile.carbsPerHourTarget !== undefined
+      ? { carbsPerHourTarget: input.profile.carbsPerHourTarget }
+      : {}),
+    planOverrides: input.planOverrides,
+  });
+
+  const plannedToDate = input.sessions.filter((s) => !s.extra && s.date <= input.today);
+  const completedPlannedToDate = plannedToDate.filter((s) => input.results[s.id]?.completed);
+  const plannedKmToDate = Number(plannedToDate.reduce((sum, s) => sum + s.km, 0).toFixed(1));
+  const completedKmToDate = Number(
+    input.sessions
+      .filter((s) => s.date <= input.today && input.results[s.id]?.completed)
+      .reduce((sum, s) => sum + (input.results[s.id]?.km ?? 0), 0)
+      .toFixed(1),
+  );
+  const complianceToDatePct =
+    plannedKmToDate > 0
+      ? Math.round((completedKmToDate / plannedKmToDate) * 100)
+      : wrapped.planCompliancePct;
+  const sessionComplianceToDatePct =
+    plannedToDate.length > 0
+      ? Math.round((completedPlannedToDate.length / plannedToDate.length) * 100)
+      : 0;
+
+  const week = currentWeek(input.today, input.startDate, input.totalWeeks);
+  const weekDates = weekDays(addDays(input.startDate, (week - 1) * 7));
+  const weekStart = weekDates[0] ?? input.startDate;
+  const weekEnd = weekDates[6] ?? addDays(weekStart, 6);
+  const weekSessions = input.sessions.filter((s) => s.week === week);
+  const weekCross = input.crossTraining.filter((c) => weekDates.includes(c.date));
+
+  const weekRunLines =
+    weekSessions.length > 0
+      ? weekSessions.map((s) => {
+          const r = input.results[s.id];
+          const dayName = WEEKDAY_NAMES_ES[weekdayOfDate(s.date)] ?? "";
+          const planLabel = `${dayName} ${s.date} · ${s.type} "${s.goal}" (${s.km} km)`;
+          if (r?.completed) {
+            const p = r.km > 0 && r.seconds > 0 ? `${pace(r.km, r.seconds)}/km` : "—";
+            return `  * [Completada] ${planLabel} -> ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})`;
+          }
+          if (s.date < input.today) return `  * [No realizada] ${planLabel}`;
+          if (s.date === input.today) return `  * [Pendiente hoy] ${planLabel}`;
+          return `  * [Programada] ${planLabel}`;
+        })
+      : ["  * Sin sesiones de carrera esta semana"];
+
+  const weekCrossSummary =
+    weekCross.length > 0
+      ? weekCross
+          .map((c) => {
+            const dayName = WEEKDAY_NAMES_ES[weekdayOfDate(c.date)] ?? "";
+            const label =
+              c.category === "bike" ? "Bicicleta" : c.category === "gym" ? "Gimnasio" : "Otro";
+            return `${dayName} ${c.date}: ${label} (${c.type}) ${duration(c.seconds)}${c.hr > 0 ? `, ${c.hr} ppm` : ""}`;
+          })
+          .join(" | ")
+      : "Ninguno registrado esta semana";
+
+  const nextWeek = week < input.totalWeeks ? week + 1 : null;
+  const nextWeekSessions = nextWeek ? input.sessions.filter((s) => s.week === nextWeek) : [];
+  const nextWeekKm = Number(nextWeekSessions.reduce((sum, s) => sum + s.km, 0).toFixed(1));
+  const nextWeekSummary =
+    nextWeek !== null
+      ? `Semana ${nextWeek}: ${nextWeekSessions.length} sesiones · ${nextWeekKm} km (${nextWeekSessions
+          .map((s) => `${s.type} ${s.km} km`)
+          .join(" | ") || "Descanso"})`
+      : "Semana final del plan (semana de meta)";
+
+  const recentCompletedRuns = input.sessions
+    .filter((s) => input.results[s.id]?.completed && s.date <= input.today)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 5);
+
+  const recentLines =
+    recentCompletedRuns.length > 0
+      ? recentCompletedRuns.map((s) => {
+          const r = input.results[s.id]!;
+          const p = r.km > 0 && r.seconds > 0 ? `${pace(r.km, r.seconds)}/km` : "—";
+          const obs = combineNotes(r.notes, input.activityDetails[s.id]?.description);
+          return `  * ${s.date} · ${s.type} ("${s.goal}"): ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})${obs ? ` | Observaciones: ${obs.slice(0, 180)}` : ""}`;
+        })
+      : ["  * Todavía no hay sesiones completadas hasta la fecha actual."];
+
+  const upcomingMilestones = input.milestones
+    .filter((m) => m.date >= input.today)
+    .slice(0, 5)
+    .map((m) => `${m.date}: ${m.name}`);
+  const milestonesText =
+    upcomingMilestones.length > 0 ? upcomingMilestones.join(" | ") : "Sin hitos próximos registrados";
+
+  let targetSeconds = 14400;
+  try {
+    targetSeconds = parseDuration(input.profile.targetTime);
+  } catch {
+    targetSeconds = 14400;
+  }
+  const paces = computeTrainingPaces(
+    targetSeconds,
+    input.profile.modality,
+    input.profile.elevationGain,
+  );
+  const remainingDays = daysToRace(input.today, input.profile.raceDate);
+  const question = sanitizeCoachChatQuestion(input.question);
+
+  const lines = [
+    "Actúa como entrenador personal experto en running, maratón y trail.",
+    "Mantienes una conversación con el corredor sobre su plan de entrenamiento. Responde en español, de forma directa, cercana y práctica.",
+    "Reglas de respuesta:",
+    "- Usa MÁXIMO 180 palabras salvo que el corredor pida expresamente más detalle.",
+    "- Básate solo en los datos reales del corredor que aparecen abajo; no inventes sesiones, marcas ni síntomas.",
+    "- Si falta algún dato para responder con seguridad, dilo y pide lo que falte.",
+    "- Puedes usar guiones y **negritas**; no uses tablas.",
+    "- No sustituyes a un médico: ante dolor agudo, lesión o síntoma preocupante, recomienda consultar con un profesional.",
+    "- Si la conversación previa ya contiene la respuesta o datos ya comentados, sé coherente con ella y no te repitas innecesariamente.",
+    "",
+    "PERFIL Y OBJETIVO:",
+    `- Corredor: ${wrapped.runnerName}${input.profile.age ? `, ${input.profile.age} años` : ""} · Experiencia: ${input.profile.experience}`,
+    `- Prueba objetivo: ${input.raceTitle} · Fecha: ${input.profile.raceDate} (faltan ${remainingDays} días desde hoy ${input.today})`,
+    `- Tiempo objetivo: ${input.profile.targetTime} (ritmo objetivo ~${paces.rmRange} min/km) · Umbral LTHR: ${input.profile.thresholdHr} ppm`,
+    `- Hitos próximos: ${milestonesText}`,
+    "",
+    "CUMPLIMIENTO HASTA HOY:",
+    `- Kilómetros: ${completedKmToDate} km reales / ${plannedKmToDate} km planificados hasta hoy (${complianceToDatePct}%)`,
+    `- Sesiones hasta hoy: ${completedPlannedToDate.length} / ${plannedToDate.length} completadas (${sessionComplianceToDatePct}%)`,
+    `- Plan completo: ${wrapped.totalRunKm} / ${wrapped.totalPlannedKm} km`,
+    `- Entrenamiento cruzado acumulado: ${wrapped.totalCrossSessions} sesiones (${wrapped.bikeSessions} bici, ${wrapped.gymSessions} gimnasio, ${wrapped.otherCrossSessions} otros)`,
+    `- Factor de Eficiencia Aeróbica (EF): ${
+      wrapped.efSampleCount >= 2 && wrapped.initialEf !== null && wrapped.currentEf !== null
+        ? `Inicial ${wrapped.initialEf} -> Actual ${wrapped.currentEf} (${wrapped.efChangePct !== null && wrapped.efChangePct > 0 ? "+" : ""}${wrapped.efChangePct ?? 0}% en ${wrapped.efSampleCount} rodajes aeróbicos)`
+        : wrapped.efSampleCount === 1 && wrapped.initialEf !== null
+          ? `1 muestra registrada (${wrapped.initialEf})`
+          : "Sin suficientes rodajes aeróbicos con pulso para calcular tendencia EF"
+    }`,
+    `- Pulso medio general: ${wrapped.overallAvgHr > 0 ? `${wrapped.overallAvgHr} ppm` : "—"} · Ritmo medio general: ${wrapped.overallAvgPace}/km`,
+    "",
+    `SEMANA ACTUAL (semana ${week} de ${input.totalWeeks}, del ${weekStart} al ${weekEnd}):`,
+    `- Sesiones de carrera:`,
+    ...weekRunLines,
+    `- Entrenamiento cruzado de esta semana: ${weekCrossSummary}`,
+    `- Carga planificada de la semana siguiente: ${nextWeekSummary}`,
+    "",
+    "ÚLTIMAS SESIONES COMPLETADAS:",
+    ...recentLines,
+    "",
+    "PREGUNTA ACTUAL DEL CORREDOR:",
+    question,
+  ];
+
+  return lines.join("\n");
+}
+
 interface ServerGeminiResponse {
   text?: string;
   error?: string;
 }
 
-export async function requestGeminiCoachAnalysis(params: {
-  prompt: string;
-  signal?: AbortSignal;
-}): Promise<string> {
+async function postCoachAiRequest(
+  payload: { prompt: string; history?: CoachChatMessage[] },
+  signal?: AbortSignal,
+): Promise<string> {
   if (!COACH_AI_ENABLED) {
     throw new Error(COACH_AI_DISABLED_MESSAGE);
   }
@@ -482,15 +740,18 @@ export async function requestGeminiCoachAnalysis(params: {
     headers["Authorization"] = `Bearer ${idToken}`;
   }
 
+  const requestBody =
+    payload.history && payload.history.length > 0
+      ? { prompt: payload.prompt, history: payload.history }
+      : { prompt: payload.prompt };
+
   let response: Response;
   try {
     response = await fetch(GEMINI_ANALYZE_ENDPOINT, {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        prompt: params.prompt,
-      }),
-      signal: params.signal,
+      body: JSON.stringify(requestBody),
+      ...(signal ? { signal } : {}),
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
@@ -516,6 +777,25 @@ export async function requestGeminiCoachAnalysis(params: {
   }
 
   return text;
+}
+
+export async function requestGeminiCoachAnalysis(params: {
+  prompt: string;
+  signal?: AbortSignal;
+}): Promise<string> {
+  return postCoachAiRequest({ prompt: params.prompt }, params.signal);
+}
+
+export async function requestGeminiCoachChat(params: {
+  prompt: string;
+  history?: CoachChatMessage[];
+  signal?: AbortSignal;
+}): Promise<string> {
+  const history = buildCoachChatHistoryPayload(params.history ?? []);
+  return postCoachAiRequest(
+    history.length > 0 ? { prompt: params.prompt, history } : { prompt: params.prompt },
+    params.signal,
+  );
 }
 
 export const COACH_ANALYSES_STORAGE_KEY = "sub4-coach-analyses";

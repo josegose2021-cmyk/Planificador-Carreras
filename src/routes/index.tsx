@@ -19,6 +19,7 @@ import {
   Heart,
   LoaderCircle,
   LogOut,
+  MessageCircle,
   Mountain,
   Pencil,
   RefreshCw,
@@ -58,6 +59,7 @@ import { PreparationWrappedDialog } from "@/components/preparation-wrapped-dialo
 import { RaceDayDialog } from "@/components/race-day-dialog";
 import { WeeklyShareDialog } from "@/components/weekly-share-dialog";
 import { CoachAnalysisCard } from "@/components/coach-analysis-card";
+import { CoachChat } from "@/components/coach-chat";
 import {
   SeasonalAmbientOverlay,
   SeasonalBannerPhoto,
@@ -67,8 +69,10 @@ import {
   COACH_AI_DISABLED_MESSAGE,
   COACH_AI_ENABLED,
   COACH_ANALYSES_STORAGE_KEY,
+  buildCoachChatPrompt,
   buildGlobalPlanCoachPrompt,
   buildWeeklyCoachPrompt,
+  coachChatStorageKey,
   createSavedCoachAnalysis,
   formatSavedCoachSubtitle,
   parseStoredCoachAnalyses,
@@ -335,6 +339,7 @@ function Index() {
     text: "",
     error: "",
   });
+  const [chatOpen, setChatOpen] = useState(false);
   const weekCoachAbortRef = useRef<AbortController | null>(null);
   const globalCoachAbortRef = useRef<AbortController | null>(null);
 
@@ -358,6 +363,7 @@ function Index() {
     setCoachAnalyses({});
     setDismissedWeekCoach({});
     setWeekCoachState({ open: false, week: 1, loading: false, text: "", error: "" });
+    setChatOpen(false);
     setCachedJosePlan(false);
     setSelected(currentWeek(getTodayString()));
     setFilter("Todas");
@@ -2429,6 +2435,18 @@ function Index() {
               <Button
                 type="button"
                 variant="secondary"
+                data-testid="coach-chat-btn"
+                onClick={() => setChatOpen((prev) => !prev)}
+                disabled={!COACH_AI_ENABLED}
+                title={COACH_AI_ENABLED ? undefined : COACH_AI_DISABLED_MESSAGE}
+                className="h-9 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 text-xs font-semibold text-primary hover:bg-primary/25"
+              >
+                <MessageCircle className="size-3.5" />
+                {chatOpen ? "Cerrar chat" : "Preguntar al Coach"}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
                 onClick={() => setWrappedOpen(true)}
                 className="h-9 gap-1.5 whitespace-nowrap border border-primary/40 bg-primary/15 text-xs font-semibold text-primary hover:bg-primary/25"
               >
@@ -2595,6 +2613,32 @@ function Index() {
                     error: "",
                   });
                 }}
+              />
+            </div>
+          )}
+          {chatOpen && (
+            <div className="mt-4" data-testid="coach-chat-container">
+              <CoachChat
+                key={user?.uid ?? "anon"}
+                storageKey={coachChatStorageKey(user?.uid)}
+                enabled={COACH_AI_ENABLED}
+                disabledMessage={COACH_AI_DISABLED_MESSAGE}
+                buildPrompt={(question) =>
+                  buildCoachChatPrompt({
+                    profile: activeProfile,
+                    raceTitle: raceDisplayTitle,
+                    today,
+                    startDate,
+                    totalWeeks,
+                    sessions,
+                    results,
+                    crossTraining,
+                    activityDetails,
+                    milestones: activeMilestones,
+                    planOverrides,
+                    question,
+                  })
+                }
               />
             </div>
           )}
