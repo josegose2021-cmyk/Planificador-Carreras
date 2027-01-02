@@ -1349,17 +1349,35 @@ function Index() {
     if (syncLock.current || reviewing) return;
     const initSnap = localSnapshotRef.current;
     const initBounds = dateBoundsRef.current;
-    if (!initSnap.athlete.trim() || !initSnap.key.trim()) {
-      setConfig(true);
+    let athleteId = initSnap.athlete.trim();
+    let intervalsKey = initSnap.key.trim();
+    if (!athleteId || !intervalsKey) {
+      try {
+        athleteId = athleteId || (localStorage.getItem("sub4-athlete") ?? "").trim();
+        intervalsKey = intervalsKey || (localStorage.getItem("sub4-key") ?? "").trim();
+      } catch {
+        // Sin acceso al almacenamiento: usamos lo que haya en el estado.
+      }
+    }
+    if (!athleteId || !intervalsKey) {
+      if (manual) {
+        setNotice(
+          "Para sincronizar con Garmin necesitas tu Athlete ID y tu API Key de Intervals.icu. Añádelos en Configuración.",
+        );
+      }
       return;
+    }
+    if (athleteId !== initSnap.athlete || intervalsKey !== initSnap.key) {
+      setAthlete(athleteId);
+      setKey(intervalsKey);
     }
     setSyncing(true);
     syncLock.current = true;
     setNotice("");
     try {
       const response = await fetch(
-        `https://intervals.icu/api/v1/athlete/${encodeURIComponent(initSnap.athlete.trim())}/activities?oldest=${initBounds.startDate}`,
-        { headers: { Authorization: `Basic ${btoa(`API_KEY:${initSnap.key.trim()}`)}` } },
+        `https://intervals.icu/api/v1/athlete/${encodeURIComponent(athleteId)}/activities?oldest=${initBounds.startDate}`,
+        { headers: { Authorization: `Basic ${btoa(`API_KEY:${intervalsKey}`)}` } },
       );
       if (!response.ok)
         throw new Error(
@@ -1502,8 +1520,8 @@ function Index() {
           assignments: changedAssignments,
           activityDetails: changedDetails,
           settings: {
-            athleteId: snap.athlete,
-            intervalsKey: snap.key,
+            athleteId,
+            intervalsKey,
             lastSync: stamp,
           },
         }).catch((err) => setFatalCloudError(err instanceof Error ? err : new Error(String(err))));
