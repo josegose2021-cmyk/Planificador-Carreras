@@ -1,4 +1,6 @@
+import { computeCoachShoeWear, formatCoachShoeWearLines } from "@/lib/coach-shoes";
 import { requestGeminiCoachAnalysis } from "@/lib/gemini-coach";
+import type { Shoe } from "@/lib/shoes";
 import {
   SESSION_TYPES,
   WEEKDAY_NAMES_ES,
@@ -16,6 +18,7 @@ import {
   weekdayOfDate,
   type ActivityDetails,
   type CrossTraining,
+  type GarminRunTypeOverrides,
   type MilestoneSpec,
   type Moves,
   type Results,
@@ -61,6 +64,10 @@ export interface CoachAdjustmentsPromptInput {
   activityDetails: ActivityDetails;
   milestones: readonly MilestoneSpec[];
   planOverrides: SessionPlanOverrides;
+  shoes?: readonly Shoe[];
+  shoeAssignments?: Readonly<Record<string, string>>;
+  garminRunTypes?: GarminRunTypeOverrides;
+  joseMode?: boolean;
 }
 
 export interface CoachPlanAdjustmentsContext {
@@ -88,6 +95,18 @@ function combineNotes(...parts: Array<string | undefined>): string {
 }
 
 export function buildCoachPlanAdjustmentPrompt(input: CoachAdjustmentsPromptInput): string {
+  const shoes = input.shoes ?? [];
+  const shoeWear = computeCoachShoeWear(
+    shoes,
+    input.sessions,
+    input.results,
+    input.shoeAssignments ?? {},
+    {
+      ...(input.joseMode ? { joseMode: true } : {}),
+      activityDetails: input.activityDetails,
+      ...(input.garminRunTypes ? { garminRunTypes: input.garminRunTypes } : {}),
+    },
+  );
   const wrapped = computePreparationWrappedSummary({
     runnerName: input.profile.name,
     raceTitle: input.raceTitle,
@@ -251,6 +270,9 @@ export function buildCoachPlanAdjustmentPrompt(input: CoachAdjustmentsPromptInpu
     "",
     "ÚLTIMAS SESIONES COMPLETADAS:",
     ...recentLines,
+    "",
+    "ZAPATILLAS DEL CORREDOR (km acumulados y desgaste):",
+    ...formatCoachShoeWearLines(shoeWear),
     "",
     "ENTRENAMIENTO CRUZADO (ÚLTIMOS 7 DÍAS):",
     ...crossLines,

@@ -93,6 +93,7 @@ import {
   type CoachPlanAdjustmentProposal,
 } from "@/lib/coach-adjustments";
 import { dispatchSessionReminders, loadReminderSettings } from "@/lib/session-reminders";
+import { buildSessionShoeInfo, computeCoachShoeWear } from "@/lib/coach-shoes";
 import { isLegacyDefaultShoes, resolveShoeForSession, type Shoe } from "@/lib/shoes";
 import { buildBackupPayload, parseBackupPayload } from "@/lib/backup";
 import {
@@ -1292,6 +1293,15 @@ function Index() {
       ),
     [activePlan, moves, planOverrides, inbox.extras, typeOverrides],
   );
+  const shoeWear = useMemo(
+    () =>
+      computeCoachShoeWear(shoes, sessions, results, shoeAssignments, {
+        ...(isJosePlan ? { joseMode: true } : {}),
+        activityDetails,
+        garminRunTypes,
+      }),
+    [shoes, sessions, results, shoeAssignments, isJosePlan, activityDetails, garminRunTypes],
+  );
   useEffect(() => {
     setRemindersEnabled(loadReminderSettings().enabled);
   }, []);
@@ -1975,6 +1985,10 @@ function Index() {
         crossTraining,
         activityDetails,
         thresholdHr,
+        shoes,
+        shoeAssignments,
+        garminRunTypes,
+        joseMode: isJosePlan,
       });
       const reply = await requestGeminiCoachAnalysis({
         prompt,
@@ -2034,6 +2048,10 @@ function Index() {
         activityDetails,
         milestones: activeMilestones,
         planOverrides,
+        shoes,
+        shoeAssignments,
+        garminRunTypes,
+        joseMode: isJosePlan,
       });
       const reply = await requestGeminiCoachAnalysis({
         prompt,
@@ -2083,6 +2101,10 @@ function Index() {
         activityDetails,
         milestones: activeMilestones,
         planOverrides,
+        shoes,
+        shoeAssignments,
+        garminRunTypes,
+        joseMode: isJosePlan,
       });
       const parsed = await requestCoachPlanAdjustments({
         prompt,
@@ -2451,6 +2473,38 @@ function Index() {
       />
     );
   }
+  const detailShoe = (() => {
+    if (!detailTarget || !detailTarget.isRun) return undefined;
+    const assignedId = shoeAssignments[detailTarget.key];
+    if (assignedId) {
+      return shoes.find((sh) => sh.id === assignedId);
+    }
+    if (!isJosePlan) return undefined;
+    const s = sessions.find((item) => item.id === detailTarget.key);
+    const d = activityDetails[detailTarget.key];
+    const gType = garminRunTypes[detailTarget.key] ?? detectGarminRunType(d?.name, s?.type);
+    const isTrail =
+      gType === "Trail running" ||
+      gType === "Ultra trail" ||
+      s?.type === "Trail" ||
+      s?.type === "TrailRun" ||
+      /trail|monta[ñn]a/i.test(`${d?.name ?? ""} ${s?.goal ?? detailTarget.title}`);
+    return resolveShoeForSession(
+      detailTarget.key,
+      Math.max(d?.distanceKm || detailTarget.fallbackKm, s?.km ?? 0),
+      isTrail,
+      shoes,
+      shoeAssignments,
+      {
+        date: detailTarget.date,
+        type: s?.type,
+        goal: s?.goal ?? detailTarget.title,
+        name: d?.name,
+        joseMode: true,
+      },
+    );
+  })();
+  const detailShoeInfo = detailShoe ? buildSessionShoeInfo(detailShoe, shoeWear) : undefined;
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -2873,6 +2927,10 @@ function Index() {
                     milestones: activeMilestones,
                     planOverrides,
                     question,
+                    shoes,
+                    shoeAssignments,
+                    garminRunTypes,
+                    joseMode: isJosePlan,
                   })
                 }
               />
@@ -3758,37 +3816,8 @@ function Index() {
         onSaveAnalysis={persistCoachAnalysis}
         shoes={shoes}
         assignedShoeId={detailTarget ? shoeAssignments[detailTarget.key] : undefined}
-        resolvedShoe={(() => {
-          if (!detailTarget || !detailTarget.isRun) return undefined;
-          const assignedId = shoeAssignments[detailTarget.key];
-          if (assignedId) {
-            return shoes.find((sh) => sh.id === assignedId);
-          }
-          if (!isJosePlan) return undefined;
-          const s = sessions.find((item) => item.id === detailTarget.key);
-          const d = activityDetails[detailTarget.key];
-          const gType = garminRunTypes[detailTarget.key] ?? detectGarminRunType(d?.name, s?.type);
-          const isTrail =
-            gType === "Trail running" ||
-            gType === "Ultra trail" ||
-            s?.type === "Trail" ||
-            s?.type === "TrailRun" ||
-            /trail|monta[ñn]a/i.test(`${d?.name ?? ""} ${s?.goal ?? detailTarget.title}`);
-          return resolveShoeForSession(
-            detailTarget.key,
-            Math.max(d?.distanceKm || detailTarget.fallbackKm, s?.km ?? 0),
-            isTrail,
-            shoes,
-            shoeAssignments,
-            {
-              date: detailTarget.date,
-              type: s?.type,
-              goal: s?.goal ?? detailTarget.title,
-              name: d?.name,
-              joseMode: true,
-            },
-          );
-        })()}
+        resolvedShoe={detailShoe}
+        shoeInfo={detailShoeInfo}
         onAssignShoe={handleAssignShoe}
         onSaveNotes={(targetKey, nextNotes) => {
           const clean = sanitizeSessionNotes(nextNotes);

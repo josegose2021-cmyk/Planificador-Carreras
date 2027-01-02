@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { ActivityRouteMap } from "@/components/activity-route-map";
 import { CoachAnalysisCard } from "@/components/coach-analysis-card";
+import type { CoachSessionShoeInfo } from "@/lib/coach-shoes";
 import {
   COACH_AI_DISABLED_MESSAGE,
   COACH_AI_DISABLED_SHORT,
@@ -97,6 +98,7 @@ export function ActivityDetailDialog({
   shoes,
   assignedShoeId,
   resolvedShoe,
+  shoeInfo,
   onAssignShoe,
   onSaveNotes,
   today,
@@ -114,6 +116,7 @@ export function ActivityDetailDialog({
   shoes?: Array<{ id: string; name: string }>;
   assignedShoeId?: string;
   resolvedShoe?: { id: string; name: string };
+  shoeInfo?: CoachSessionShoeInfo;
   onAssignShoe?: (sessionId: string, shoeId: string) => void;
   onSaveNotes?: (key: string, notes: string | undefined) => void;
   today?: string;
@@ -209,6 +212,7 @@ export function ActivityDetailDialog({
         thresholdHr: sessionThresholdHr,
         notes: combinedNotes || undefined,
         detail,
+        ...(shoeInfo ? { shoe: shoeInfo } : {}),
       });
       const reply = await requestGeminiCoachAnalysis({
         prompt,

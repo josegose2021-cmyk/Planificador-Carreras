@@ -1,5 +1,12 @@
 import { getCoachIdToken } from "@/lib/coach-auth";
 import {
+  computeCoachShoeWear,
+  formatCoachShoeWearLines,
+  sessionShoeLabel,
+  type CoachSessionShoeInfo,
+} from "@/lib/coach-shoes";
+import type { Shoe } from "@/lib/shoes";
+import {
   WEEKDAY_NAMES_ES,
   addDays,
   computeHrZones,
@@ -18,6 +25,7 @@ import {
   type ActivityDetail,
   type ActivityDetails,
   type CrossTraining,
+  type GarminRunTypeOverrides,
   type MilestoneSpec,
   type Results,
   type RunnerProfile,
@@ -117,6 +125,7 @@ export interface SessionCoachPromptInput {
   thresholdHr: number;
   notes?: string;
   detail?: ActivityDetail;
+  shoe?: CoachSessionShoeInfo;
 }
 
 export function buildSessionCoachPrompt(input: SessionCoachPromptInput): string {
@@ -137,6 +146,7 @@ export function buildSessionCoachPrompt(input: SessionCoachPromptInput): string 
     "- **1. Cumplimiento del objetivo:** ...",
     "- **2. Lectura fisiológica:** ... (analiza relación ritmo/pulso y deriva cardíaca si hay datos)",
     "- **3. Recuperación para mañana:** ... (consejo práctico y breve)",
+    "- Si hay datos de zapatillas, ten en cuenta el par usado y su desgaste; menciónalo solo si es relevante.",
     "",
     "DATOS DE LA SESIÓN:",
     `- Tipo: ${input.sessionType} (${input.sessionTitle})`,
@@ -152,6 +162,11 @@ export function buildSessionCoachPrompt(input: SessionCoachPromptInput): string 
     `- Zonas cardíacas del usuario (LTHR ${input.thresholdHr} ppm): ${formatHrZonesCatalog(input.thresholdHr)}`,
     `- Distribución en zonas de esta sesión: ${formatSessionZonesBreakdown(input.zones)}`,
     ...(driftLine ? [`- Comparativa mitades (deriva): ${driftLine}`] : []),
+    ...(input.shoe
+      ? [
+          `- Zapatillas usadas: ${input.shoe.name} (${input.shoe.usageLabel}) · ${input.shoe.totalKm.toFixed(1)} / ${input.shoe.limitKm} km acumulados (${input.shoe.statusLabel})`,
+        ]
+      : []),
     `- Sensaciones / observaciones del corredor: ${combinedNotes || "Sin notas registradas"}`,
   ];
 
@@ -174,9 +189,27 @@ export interface WeeklyCoachPromptInput {
   crossTraining: CrossTraining[];
   activityDetails: ActivityDetails;
   thresholdHr: number;
+  shoes?: readonly Shoe[];
+  shoeAssignments?: Readonly<Record<string, string>>;
+  garminRunTypes?: GarminRunTypeOverrides;
+  joseMode?: boolean;
 }
 
 export function buildWeeklyCoachPrompt(input: WeeklyCoachPromptInput): string {
+  const shoes = input.shoes ?? [];
+  const shoeAssignments = input.shoeAssignments ?? {};
+  const shoeOptions = {
+    ...(input.joseMode ? { joseMode: true } : {}),
+    activityDetails: input.activityDetails,
+    ...(input.garminRunTypes ? { garminRunTypes: input.garminRunTypes } : {}),
+  };
+  const shoeWear = computeCoachShoeWear(
+    shoes,
+    input.sessions,
+    input.results,
+    shoeAssignments,
+    shoeOptions,
+  );
   const weekSessions = input.sessions.filter((s) => s.week === input.week);
   const nextWeek = input.week < input.totalWeeks ? input.week + 1 : null;
   const nextWeekSessions = nextWeek ? input.sessions.filter((s) => s.week === nextWeek) : [];
@@ -221,18 +254,27 @@ export function buildWeeklyCoachPrompt(input: WeeklyCoachPromptInput): string {
           const r = input.results[s.id];
           const detail = input.activityDetails[s.id];
           const dayName = WEEKDAY_NAMES_ES[weekdayOfDate(s.date)] ?? "";
+          const shoeName = sessionShoeLabel(
+            s,
+            shoes,
+            shoeAssignments,
+            input.results,
+            shoeWear,
+            shoeOptions,
+          );
+          const shoeNote = shoeName ? ` | Zapatillas: ${shoeName}` : "";
           if (r?.completed) {
             const p = r.km > 0 && r.seconds > 0 ? `${pace(r.km, r.seconds)}/km` : "—";
             const obs = combineNotes(r.notes, detail?.description);
-            return `  * [Completada] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km -> Real ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})${obs ? ` | Observaciones: ${obs.slice(0, 300)}` : ""}`;
+            return `  * [Completada] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km -> Real ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})${shoeNote}${obs ? ` | Observaciones: ${obs.slice(0, 300)}` : ""}`;
           }
           if (weekStatus === "futura" || s.date > today) {
-            return `  * [Programada próximamente] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km (pendiente para los próximos días)`;
+            return `  * [Programada próximamente] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km${shoeNote} (pendiente para los próximos días)`;
           }
           if (s.date === today) {
-            return `  * [Pendiente hoy] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km (toca hoy, aún sin registrar)`;
+            return `  * [Pendiente hoy] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km${shoeNote} (toca hoy, aún sin registrar)`;
           }
-          return `  * [No realizada] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km`;
+          return `  * [No realizada] ${dayName} ${s.date} · ${s.type}: "${s.goal}" | Plan ${s.km} km${shoeNote}`;
         })
       : ["  * Sin carreras planificadas esta semana"];
 
@@ -305,6 +347,8 @@ export function buildWeeklyCoachPrompt(input: WeeklyCoachPromptInput): string {
     ...statusSummaryLines,
     `- Tiempo total: ${duration(totalRunSec)} corriendo + ${duration(totalCrossSec)} entrenamiento cruzado (${duration(totalRunSec + totalCrossSec)} total)`,
     `- Umbral LTHR del corredor: ${input.thresholdHr} ppm`,
+    "- Zapatillas del corredor (km acumulados y desgaste; si no se indica otra cosa, cada sesión muestra el par asignado o previsto):",
+    ...formatCoachShoeWearLines(shoeWear).map((line) => `  ${line}`),
     `- Sesiones de carrera de la semana:`,
     ...runLines,
     `- Entrenamientos cruzados de la semana:`,
@@ -339,9 +383,27 @@ export interface GlobalPlanCoachPromptInput {
   activityDetails: ActivityDetails;
   milestones: readonly MilestoneSpec[];
   planOverrides: SessionPlanOverrides;
+  shoes?: readonly Shoe[];
+  shoeAssignments?: Readonly<Record<string, string>>;
+  garminRunTypes?: GarminRunTypeOverrides;
+  joseMode?: boolean;
 }
 
 export function buildGlobalPlanCoachPrompt(input: GlobalPlanCoachPromptInput): string {
+  const shoes = input.shoes ?? [];
+  const shoeAssignments = input.shoeAssignments ?? {};
+  const shoeOptions = {
+    ...(input.joseMode ? { joseMode: true } : {}),
+    activityDetails: input.activityDetails,
+    ...(input.garminRunTypes ? { garminRunTypes: input.garminRunTypes } : {}),
+  };
+  const shoeWear = computeCoachShoeWear(
+    shoes,
+    input.sessions,
+    input.results,
+    shoeAssignments,
+    shoeOptions,
+  );
   const wrapped = computePreparationWrappedSummary({
     runnerName: input.profile.name,
     raceTitle: input.raceTitle,
@@ -407,7 +469,16 @@ export function buildGlobalPlanCoachPrompt(input: GlobalPlanCoachPromptInput): s
             elevationGain: input.profile.elevationGain,
           });
           const obs = combineNotes(r.notes, input.activityDetails[s.id]?.description);
-          return `  * ${s.date} · ${s.type} ("${s.goal}"): ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"} | Obj: ${bd.targetPace})${obs ? ` | Observaciones: ${obs.slice(0, 180)}` : ""}`;
+          const shoeName = sessionShoeLabel(
+            s,
+            shoes,
+            shoeAssignments,
+            input.results,
+            shoeWear,
+            shoeOptions,
+          );
+          const shoeNote = shoeName ? ` | Zapatillas: ${shoeName}` : "";
+          return `  * ${s.date} · ${s.type} ("${s.goal}"): ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"} | Obj: ${bd.targetPace})${shoeNote}${obs ? ` | Observaciones: ${obs.slice(0, 180)}` : ""}`;
         })
       : ["  * Todavía no hay sesiones completadas hasta la fecha actual."];
 
@@ -451,6 +522,9 @@ export function buildGlobalPlanCoachPrompt(input: GlobalPlanCoachPromptInput): s
     "",
     "ÚLTIMAS 6 SESIONES REALIZADAS:",
     ...recentLines,
+    "",
+    "ZAPATILLAS DEL CORREDOR (km acumulados, límite y estado de desgaste):",
+    ...formatCoachShoeWearLines(shoeWear),
   ];
 
   return lines.join("\n");
@@ -492,7 +566,10 @@ export function sanitizeCoachChatHistory(raw: unknown): CoachChatMessage[] {
     if (!role || !text) continue;
     out.push({
       role,
-      text: text.slice(0, role === "user" ? MAX_COACH_CHAT_QUESTION_LENGTH : MAX_COACH_CHAT_MESSAGE_LENGTH),
+      text: text.slice(
+        0,
+        role === "user" ? MAX_COACH_CHAT_QUESTION_LENGTH : MAX_COACH_CHAT_MESSAGE_LENGTH,
+      ),
     });
   }
   return out.slice(-MAX_COACH_CHAT_STORED_MESSAGES);
@@ -543,9 +620,29 @@ export interface CoachChatPromptInput {
   milestones: readonly MilestoneSpec[];
   planOverrides: SessionPlanOverrides;
   question: string;
+  shoes?: readonly Shoe[];
+  shoeAssignments?: Readonly<Record<string, string>>;
+  garminRunTypes?: GarminRunTypeOverrides;
+  joseMode?: boolean;
 }
 
 export function buildCoachChatPrompt(input: CoachChatPromptInput): string {
+  const shoes = input.shoes ?? [];
+  const shoeAssignments = input.shoeAssignments ?? {};
+  const shoeOptions = {
+    ...(input.joseMode ? { joseMode: true } : {}),
+    activityDetails: input.activityDetails,
+    ...(input.garminRunTypes ? { garminRunTypes: input.garminRunTypes } : {}),
+  };
+  const shoeWear = computeCoachShoeWear(
+    shoes,
+    input.sessions,
+    input.results,
+    shoeAssignments,
+    shoeOptions,
+  );
+  const shoeNameFor = (s: Session): string =>
+    sessionShoeLabel(s, shoes, shoeAssignments, input.results, shoeWear, shoeOptions);
   const wrapped = computePreparationWrappedSummary({
     runnerName: input.profile.name,
     raceTitle: input.raceTitle,
@@ -558,9 +655,7 @@ export function buildCoachChatPrompt(input: CoachChatPromptInput): string {
     results: input.results,
     crossTraining: input.crossTraining,
     activityDetails: input.activityDetails,
-    ...(input.profile.carbsPerGel !== undefined
-      ? { carbsPerGel: input.profile.carbsPerGel }
-      : {}),
+    ...(input.profile.carbsPerGel !== undefined ? { carbsPerGel: input.profile.carbsPerGel } : {}),
     ...(input.profile.carbsPerHourTarget !== undefined
       ? { carbsPerHourTarget: input.profile.carbsPerHourTarget }
       : {}),
@@ -598,13 +693,15 @@ export function buildCoachChatPrompt(input: CoachChatPromptInput): string {
           const r = input.results[s.id];
           const dayName = WEEKDAY_NAMES_ES[weekdayOfDate(s.date)] ?? "";
           const planLabel = `${dayName} ${s.date} · ${s.type} "${s.goal}" (${s.km} km)`;
+          const shoeName = shoeNameFor(s);
+          const shoeNote = shoeName ? ` · Zapatillas: ${shoeName}` : "";
           if (r?.completed) {
             const p = r.km > 0 && r.seconds > 0 ? `${pace(r.km, r.seconds)}/km` : "—";
-            return `  * [Completada] ${planLabel} -> ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})`;
+            return `  * [Completada] ${planLabel} -> ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})${shoeNote}`;
           }
-          if (s.date < input.today) return `  * [No realizada] ${planLabel}`;
-          if (s.date === input.today) return `  * [Pendiente hoy] ${planLabel}`;
-          return `  * [Programada] ${planLabel}`;
+          if (s.date < input.today) return `  * [No realizada] ${planLabel}${shoeNote}`;
+          if (s.date === input.today) return `  * [Pendiente hoy] ${planLabel}${shoeNote}`;
+          return `  * [Programada] ${planLabel}${shoeNote}`;
         })
       : ["  * Sin sesiones de carrera esta semana"];
 
@@ -625,9 +722,14 @@ export function buildCoachChatPrompt(input: CoachChatPromptInput): string {
   const nextWeekKm = Number(nextWeekSessions.reduce((sum, s) => sum + s.km, 0).toFixed(1));
   const nextWeekSummary =
     nextWeek !== null
-      ? `Semana ${nextWeek}: ${nextWeekSessions.length} sesiones · ${nextWeekKm} km (${nextWeekSessions
-          .map((s) => `${s.type} ${s.km} km`)
-          .join(" | ") || "Descanso"})`
+      ? `Semana ${nextWeek}: ${nextWeekSessions.length} sesiones · ${nextWeekKm} km (${
+          nextWeekSessions
+            .map((s) => {
+              const shoeName = shoeNameFor(s);
+              return `${s.type} ${s.km} km${shoeName ? ` · Zapatillas: ${shoeName}` : ""}`;
+            })
+            .join(" | ") || "Descanso"
+        })`
       : "Semana final del plan (semana de meta)";
 
   const recentCompletedRuns = input.sessions
@@ -641,7 +743,9 @@ export function buildCoachChatPrompt(input: CoachChatPromptInput): string {
           const r = input.results[s.id]!;
           const p = r.km > 0 && r.seconds > 0 ? `${pace(r.km, r.seconds)}/km` : "—";
           const obs = combineNotes(r.notes, input.activityDetails[s.id]?.description);
-          return `  * ${s.date} · ${s.type} ("${s.goal}"): ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})${obs ? ` | Observaciones: ${obs.slice(0, 180)}` : ""}`;
+          const shoeName = shoeNameFor(s);
+          const shoeNote = shoeName ? ` | Zapatillas: ${shoeName}` : "";
+          return `  * ${s.date} · ${s.type} ("${s.goal}"): ${r.km.toFixed(1)} km en ${duration(r.seconds)} (${p}, ${r.hr > 0 ? `${r.hr} ppm` : "sin pulso"})${shoeNote}${obs ? ` | Observaciones: ${obs.slice(0, 180)}` : ""}`;
         })
       : ["  * Todavía no hay sesiones completadas hasta la fecha actual."];
 
@@ -650,7 +754,9 @@ export function buildCoachChatPrompt(input: CoachChatPromptInput): string {
     .slice(0, 5)
     .map((m) => `${m.date}: ${m.name}`);
   const milestonesText =
-    upcomingMilestones.length > 0 ? upcomingMilestones.join(" | ") : "Sin hitos próximos registrados";
+    upcomingMilestones.length > 0
+      ? upcomingMilestones.join(" | ")
+      : "Sin hitos próximos registrados";
 
   let targetSeconds = 14400;
   try {
@@ -672,6 +778,7 @@ export function buildCoachChatPrompt(input: CoachChatPromptInput): string {
     "Reglas de respuesta:",
     "- Usa MÁXIMO 180 palabras salvo que el corredor pida expresamente más detalle.",
     "- Básate solo en los datos reales del corredor que aparecen abajo; no inventes sesiones, marcas ni síntomas.",
+    "- Tienes integrados los datos de zapatillas (pares, km acumulados, desgaste y par asignado/previsto a cada sesión); úsalos sin pedírselos al corredor.",
     "- Si falta algún dato para responder con seguridad, dilo y pide lo que falte.",
     "- Puedes usar guiones y **negritas**; no uses tablas.",
     "- No sustituyes a un médico: ante dolor agudo, lesión o síntoma preocupante, recomienda consultar con un profesional.",
@@ -705,6 +812,9 @@ export function buildCoachChatPrompt(input: CoachChatPromptInput): string {
     "",
     "ÚLTIMAS SESIONES COMPLETADAS:",
     ...recentLines,
+    "",
+    "ZAPATILLAS DEL CORREDOR (pares, km acumulados, límite y estado de desgaste):",
+    ...formatCoachShoeWearLines(shoeWear),
     "",
     "PREGUNTA ACTUAL DEL CORREDOR:",
     question,
